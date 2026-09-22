@@ -1,0 +1,200 @@
+/**
+ * 语音解析器单元测试
+ * 运行: node tests/voice-parser.test.js
+ */
+import assert from 'node:assert'
+import { parseVoice } from '../src/utils/voiceParser.js'
+
+// 模拟运行时分类树（与 localDatabase 默认数据一致的核心部分）
+const categories = [
+  { id: 1, name: '工资收入', type: 'income', parent_id: null },
+  { id: 2, name: '工资收入', type: 'income', parent_id: 1 },
+  { id: 3, name: '奖金收入', type: 'income', parent_id: 1 },
+  { id: 10, name: '餐饮美食', type: 'expense', parent_id: null },
+  { id: 11, name: '早午晚餐', type: 'expense', parent_id: 10 },
+  { id: 12, name: '水果零食', type: 'expense', parent_id: 10 },
+  { id: 13, name: '腐败聚餐', type: 'expense', parent_id: 10 },
+  { id: 14, name: '公共交通', type: 'expense', parent_id: null },
+  { id: 15, name: '公交地铁', type: 'expense', parent_id: 14 },
+  { id: 17, name: '打车租车', type: 'expense', parent_id: 14 },
+  { id: 18, name: '私家车', type: 'expense', parent_id: null },
+  { id: 20, name: '停车费', type: 'expense', parent_id: 18 },
+  { id: 21, name: '充电', type: 'expense', parent_id: 18 },
+  { id: 22, name: '维修保养', type: 'expense', parent_id: 18 },
+  { id: 26, name: '数码电器', type: 'expense', parent_id: null },
+  { id: 27, name: '数码装备', type: 'expense', parent_id: 26 },
+  { id: 28, name: '日常购物', type: 'expense', parent_id: null },
+  { id: 30, name: '书报杂志', type: 'expense', parent_id: 28 },
+  { id: 33, name: '水电燃气', type: 'expense', parent_id: null },
+  { id: 34, name: '水', type: 'expense', parent_id: 33 },
+  { id: 36, name: '通讯网络', type: 'expense', parent_id: null },
+  { id: 37, name: '手机费', type: 'expense', parent_id: 36 },
+  { id: 38, name: '休闲娱乐', type: 'expense', parent_id: null },
+  { id: 43, name: '电影', type: 'expense', parent_id: 38 },
+  { id: 45, name: '医疗健康', type: 'expense', parent_id: null },
+  { id: 46, name: '药品费', type: 'expense', parent_id: 45 },
+  { id: 50, name: '快递邮寄', type: 'expense', parent_id: null },
+  { id: 51, name: '邮寄费', type: 'expense', parent_id: 50 }
+]
+
+const accounts = [
+  { id: 1, name: '现金' },
+  { id: 2, name: '银行卡' },
+  { id: 3, name: '支付宝' },
+  { id: 4, name: '微信' }
+]
+
+const ctx = { categories, accounts, currentType: 'expense' }
+let pass = 0
+let fail = 0
+
+function check(name, cond) {
+  if (cond) {
+    pass++
+    console.log('  ✓', name)
+  } else {
+    fail++
+    console.error('  ✗', name)
+  }
+}
+
+// ============ 需求示例：早餐吃了包子15元 ============
+console.log('\n[用例1] 早餐吃了包子十五元 → 早午晚餐/15/备注包子')
+{
+  const r = parseVoice('早餐吃了包子十五元', ctx)
+  check('金额=15', r.amount === 15)
+  check('分类=早午晚餐(二级)', r.category && r.category.name === '早午晚餐' && r.category.parentName === '餐饮美食')
+  check('备注=包子', r.note === '包子')
+  check('类型=expense', r.type === 'expense')
+  check('filled 包含 amount/category/note', ['amount', 'category', 'note'].every((f) => r.filled.includes(f)))
+}
+
+console.log('\n[用例2] 用微信付了地铁票四块')
+{
+  const r = parseVoice('用微信付了地铁票四块', ctx)
+  check('金额=4', r.amount === 4)
+  check('分类=公交地铁', r.category && r.category.name === '公交地铁')
+  check('账户=微信', r.accountName === '微信')
+}
+
+console.log('\n[用例3] 打车花了二十五块五')
+{
+  const r = parseVoice('打车花了二十五块五', ctx)
+  check('金额=25.5', r.amount === 25.5)
+  check('分类=打车租车', r.category && r.category.name === '打车租车')
+}
+
+console.log('\n[用例4] 手机分期24期每期600块每个月24号')
+{
+  const r = parseVoice('手机分期24期每期600块每个月24号', ctx)
+  check('检测到分期', !!r.installment)
+  check('期数=24', r.installment.periods === 24)
+  check('每期=600', r.installment.amountPerPeriod === 600)
+  check('还款日=24', r.installment.dayOfMonth === 24)
+  check('分类=数码装备', r.category && r.category.name === '数码装备')
+}
+
+console.log('\n[用例5] 9000块分15期')
+{
+  const r = parseVoice('9000块分15期', ctx)
+  check('检测到分期', !!r.installment)
+  check('期数=15', r.installment.periods === 15)
+}
+
+console.log('\n[用例6] 昨天中午吃外卖花了三十')
+{
+  const r = parseVoice('昨天中午吃外卖花了三十', ctx)
+  check('金额=30', r.amount === 30)
+  check('分类=早午晚餐', r.category && r.category.name === '早午晚餐')
+  check('时间 昨天', r.time && r.time.dateOffset === -1)
+  check('时间 中午', r.time && r.time.timeOfDay === '12:00')
+  check('备注=外卖', r.note === '外卖')
+}
+
+console.log('\n[用例7] 工资发了八千')
+{
+  const r = parseVoice('工资发了八千', ctx)
+  check('类型=income', r.type === 'income')
+  check('分类=工资收入', r.category && r.category.name === '工资收入')
+}
+
+console.log('\n[用例8] 没说明确内容保持不误判')
+{
+  const r = parseVoice('今天天气不错', ctx)
+  check('不产生金额', r.amount === null)
+  check('不产生分类', r.category === null)
+}
+
+console.log('\n[用例9] 中文数字大额：一百零八块')
+{
+  const r = parseVoice('买了本书一百零八块', ctx)
+  check('金额=108', r.amount === 108)
+  check('分类=书报杂志', r.category && r.category.name === '书报杂志')
+}
+
+console.log('\n[用例10] 电动车充电花了五十')
+{
+  const r = parseVoice('电动车充电花了五十', ctx)
+  check('金额=50', r.amount === 50)
+  check('分类=充电(私家车)', r.category && r.category.name === '充电')
+}
+
+console.log('\n[用例11] 带小数点且不说"元"（不能只取小数点以后）')
+{
+  const r1 = parseVoice('38.9早午晚餐', ctx)
+  check('阿拉伯小数点 金额=38.9', r1.amount === 38.9)
+  const r2 = parseVoice('早午晚餐三十八点九', ctx)
+  check('中文"点"小数 金额=38.9', r2.amount === 38.9)
+  check('不被截成 9', r2.amount !== 9)
+  const r3 = parseVoice('38点9早午晚餐', ctx)
+  check('阿拉伯数字+"点" 金额=38.9', r3.amount === 38.9)
+  const r4 = parseVoice('早午晚餐三十八点九', ctx)
+  check('备注不含数字残渣', r4.note === null || !/\d|点/.test(r4.note))
+}
+
+console.log('\n[用例12] "点"的时间读法不能被当成金额')
+{
+  check('八点二十 不产生金额', parseVoice('八点二十早午晚餐', ctx).amount === null)
+  check('八点半 不产生金额', parseVoice('八点半吃早餐', ctx).amount === null)
+  check('三点五十 不产生金额', parseVoice('三点五十早午晚餐', ctx).amount === null)
+  check('36元八点早餐 金额=36', parseVoice('36元八点早餐', ctx).amount === 36)
+  check('花了二十 仍取 20', parseVoice('八点半吃饭花了二十', ctx).amount === 20)
+}
+
+console.log('\n[用例13] 角分读法：19块8 不能只取 19、8 不能掉进备注')
+{
+  const r1 = parseVoice('花了19块8日用品', ctx)
+  check('阿拉伯角分 金额=19.8', r1.amount === 19.8)
+  check('8 不残留在备注', r1.note === '日用品')
+  const r2 = parseVoice('花了十九块八日用品', ctx)
+  check('中文角分 金额=19.8', r2.amount === 19.8)
+  const r3 = parseVoice('25块5毛早餐', ctx)
+  check('块+数字+毛 金额=25.5', r3.amount === 25.5)
+  check('36元八点 仍是 36（时间不并进角分）', parseVoice('36元八点早餐', ctx).amount === 36)
+  check('12块3号 仍是 12（日期不并进角分）', parseVoice('12块3号早餐', ctx).amount === 12)
+}
+
+console.log('\n[用例14] 角分连读 + 「幺/妖」读法（实机反馈）')
+{
+  // 反馈1：90块六毛八水果零食 曾被读成 90.6，剩下的"八"跑进备注
+  const r1 = parseVoice('90块六毛八水果零食', ctx)
+  check('90块六毛八 金额=90.68', r1.amount === 90.68)
+  check('分类=水果零食', r1.category && r1.category.name === '水果零食')
+  check('"八"不残留在备注', !/八/.test(r1.note || ''))
+
+  check('九十块六毛八 金额=90.68', parseVoice('九十块六毛八水果零食', ctx).amount === 90.68)
+  check('8毛6 金额=0.86', parseVoice('水果8毛6', ctx).amount === 0.86)
+  check('12块3毛5 金额=12.35', parseVoice('早餐12块3毛5', ctx).amount === 12.35)
+  check('90块六毛八分 金额=90.68', parseVoice('90块六毛八分水果零食', ctx).amount === 90.68)
+
+  // 反馈2：妖零妖元午饭 没识别到 101
+  const r2 = parseVoice('妖零妖元午饭', ctx)
+  check('妖零妖元 金额=101', r2.amount === 101)
+  check('分类=早午晚餐', r2.category && r2.category.name === '早午晚餐')
+  check('幺零幺元 金额=101', parseVoice('幺零幺元午饭', ctx).amount === 101)
+  check('一零一元 金额=101', parseVoice('一零一元午饭', ctx).amount === 101)
+  check('两千零二十六块 仍是 2026', parseVoice('数码装备两千零二十六块', ctx).amount === 2026)
+}
+
+console.log(`\n结果: ${pass} 通过, ${fail} 失败`)
+if (fail > 0) process.exit(1)

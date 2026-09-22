@@ -1,0 +1,57 @@
+{
+  "name": "goldwise",
+  "version": "1.5.0",
+  "description": "存金有道 —— 本地优先的个人记账 Android 应用（Vue 3 + Capacitor）",
+  "license": "AGPL-3.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chareparker/goldwise.git"
+  },
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node tests/run-all-tests.js",
+    "test:core": "node tests/core-functions-test.js",
+    "test:calculator": "node tests/calculator.enhanced.test.js",
+    "test:categories": "node tests/categories.test.js",
+    "test:accounts": "node tests/accounts.test.js",
+    "test:integration": "node tests/integration-test.js",
+    "test:statistics": "node tests/statistics.test.js",
+    "test:transactions": "node tests/transactions.test.js",
+    "test:e2e": "playwright test tests/e2e-tests.spec.js",
+    "test:e2e:ui": "playwright test tests/e2e-tests.spec.js --ui",
+    "test:report": "playwright show-report"
+  },
+  "dependencies": {
+    "@awesome-cordova-plugins/sqlite": "^9.1.2",
+    "@capacitor-community/sqlite": "^8.1.0",
+    "@capacitor/android": "^8.3.0",
+    "@capacitor/app": "^8.1.0",
+    "@capacitor/cli": "^8.3.0",
+    "@capacitor/core": "^8.3.0",
+    "@capacitor/dialog": "^8.0.1",
+    "@capacitor/filesystem": "^8.1.2",
+    "@capacitor/haptics": "^8.0.2",
+    "@capacitor/keyboard": "^8.0.5",
+    "@capacitor/share": "^8.0.1",
+    "@capacitor/status-bar": "^8.0.2",
+    "@capacitor/toast": "^8.0.1",
+    "axios": "^1.5.0",
+    "cordova-sqlite-storage": "^7.0.0",
+    "cropperjs": "^1.6.2",
+    "dayjs": "^1.11.9",
+    "echarts": "^5.4.3",
+    "pinia": "^2.1.6",
+    "vue": "^3.3.4",
+    "vue-echarts": "^6.6.1",
+    "vue-router": "^4.2.4"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^4.3.4",
+    "sass": "^1.66.1",
+    "terser": "^5.47.1",
+    "vite": "^4.4.9"
+  }
+}

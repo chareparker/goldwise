@@ -1,0 +1,50 @@
+# 依赖
+node_modules/
+
+# 构建产物
+dist/
+build/
+*.apk
+*.aab
+*.ap_
+*.aar
+
+# 离线 ASR 模型二进制（约 81MB，可从官方源重新下载）：不提交
+*.onnx
+
+# 环境变量（.env.development / .env.production 为公开的默认配置，保留在仓库中）
+.env
+.env.local
+.env.*.local
+
+# 打包/签名密钥（请勿提交）
+*.jks
+*.keystore
+keystore.properties
+local.properties
+google-services.json
+
+# 编辑器 / IDE
+.idea/
+.vscode/
+*.iml
+*.swp
+*.swo
+*~
+
+# 日志与临时文件
+*.log
+*.tmp
+*.temp
+*.bak
+cropperjs-loaded.network-response
+
+# 测试报告与截图产物
+playwright-report/
+test-results/
+/tests/test-results.json
+
+# 系统文件
+.DS_Store
+Thumbs.db
+desktop.ini
