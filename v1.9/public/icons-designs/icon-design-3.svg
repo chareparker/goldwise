@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- 背景：浅绿色渐变圆角矩形 -->
+  <defs>
+    <linearGradient id="bg3" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ECFDF5"/>
+      <stop offset="100%" stop-color="#D1FAE5"/>
+    </linearGradient>
+    <linearGradient id="coinBottom" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#22C55E"/>
+      <stop offset="100%" stop-color="#15803D"/>
+    </linearGradient>
+    <linearGradient id="coinMiddle" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#16A34A"/>
+      <stop offset="100%" stop-color="#166534"/>
+    </linearGradient>
+    <linearGradient id="coinTop" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0EA44A"/>
+      <stop offset="100%" stop-color="#0D8A3A"/>
+    </linearGradient>
+    <linearGradient id="arrowGrad" x1="0%" y1="100%" x2="0%" y2="0%">
+      <stop offset="0%" stop-color="#FBBF24"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+    <filter id="coinShadow">
+      <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#166534" flood-opacity="0.25"/>
+    </filter>
+  </defs>
+  
+  <rect width="512" height="512" rx="120" ry="120" fill="url(#bg3)"/>
+  
+  <!-- 三层堆叠椭圆钱币（等距2.5D） -->
+  <!-- 最底层 -->
+  <g filter="url(#coinShadow)" transform="translate(256, 360)">
+    <ellipse cx="0" cy="0" rx="140" ry="50" fill="url(#coinBottom)"/>
+    <ellipse cx="0" cy="-12" rx="140" ry="50" fill="none" stroke="#4ADE80" stroke-width="2" opacity="0.3"/>
+    <!-- 钱币纹理 -->
+    <ellipse cx="0" cy="0" rx="110" ry="35" fill="none" stroke="#4ADE80" stroke-width="1.5" opacity="0.4"/>
+  </g>
+  
+  <!-- 中间层 -->
+  <g filter="url(#coinShadow)" transform="translate(256, 310)">
+    <ellipse cx="0" cy="0" rx="120" ry="42" fill="url(#coinMiddle)"/>
+    <ellipse cx="0" cy="-10" rx="120" ry="42" fill="none" stroke="#86EFAC" stroke-width="2" opacity="0.3"/>
+    <ellipse cx="0" cy="0" rx="95" ry="30" fill="none" stroke="#86EFAC" stroke-width="1.5" opacity="0.4"/>
+  </g>
+  
+  <!-- 最顶层 -->
+  <g filter="url(#coinShadow)" transform="translate(256, 260)">
+    <ellipse cx="0" cy="0" rx="100" ry="36" fill="url(#coinTop)"/>
+    <ellipse cx="0" cy="-8" rx="100" ry="36" fill="none" stroke="#BBF7D0" stroke-width="2" opacity="0.4"/>
+    <ellipse cx="0" cy="0" rx="75" ry="24" fill="none" stroke="#BBF7D0" stroke-width="1.5" opacity="0.5"/>
+  </g>
+  
+  <!-- 顶部白色¥符号 -->
+  <g transform="translate(256, 160)">
+    <text x="0" y="0" font-family="Arial, sans-serif" font-size="64" font-weight="bold" fill="white" text-anchor="middle" dominant-baseline="central">¥</text>
+  </g>
+  
+  <!-- 右侧上升箭头 -->
+  <g transform="translate(370, 240)" opacity="0.85">
+    <path d="M 0,80 L 0,10 M 0,10 L 30,40 M 0,10 L -30,40" stroke="url(#arrowGrad)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <circle cx="0" cy="80" r="4" fill="#F59E0B"/>
+  </g>
+</svg>

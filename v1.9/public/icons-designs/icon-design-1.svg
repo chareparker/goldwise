@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- 背景：深蓝色渐变圆角矩形 -->
+  <defs>
+    <linearGradient id="bg1" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4F6AF6"/>
+      <stop offset="100%" stop-color="#3B5BDB"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="120" ry="120" fill="url(#bg1)"/>
+  
+  <!-- 白色硬币圆环（占60%） -->
+  <circle cx="256" cy="246" r="153" fill="none" stroke="white" stroke-width="32" opacity="0.95"/>
+  <circle cx="256" cy="246" r="117" fill="none" stroke="white" stroke-width="3" opacity="0.3"/>
+  
+  <!-- 白色加号（旋转15度） -->
+  <g transform="translate(256, 246) rotate(15)">
+    <rect x="-14" y="-60" width="28" height="120" rx="14" fill="white"/>
+    <rect x="-60" y="-14" width="120" height="28" rx="14" fill="white"/>
+  </g>
+</svg>
