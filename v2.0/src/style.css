@@ -1,0 +1,643 @@
+/* 使用系统字体栈，避免依赖外部字体 */
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+/* 禁用长按菜单 */
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+a, button, nav, [role="button"], [role="tab"], .action-bar, .card-item, .list-item {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+input, textarea, [contenteditable] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* 允许输入框选中和长按 */
+input, textarea {
+  -webkit-user-select: auto;
+  user-select: auto;
+  -webkit-touch-callout: default;
+}
+
+/* 允许复制粘贴操作 */
+input::selection, textarea::selection {
+  background-color: rgba(245, 158, 11, 0.3);
+}
+
+:root {
+  /* ==================== 浅色主题（默认） ==================== */
+  /* 语义色：收入红 / 支出绿（中国习惯），并给出对应前景色，保证按钮上文字可读 */
+  --income-color: #E5484D;
+  --on-income: #FFFFFF;
+  --expense-color: #0DA05F;
+  --on-expense: #FFFFFF;
+  --primary-color: #B8770F;
+  --primary-hover: #9E650B;
+  --primary-dark: #7E510A;
+  --primary-soft: rgba(184, 119, 15, 0.10);
+  --primary-rgb: 184, 119, 15;
+  --on-primary: #FFFFFF;
+  --danger-color: #E5484D;
+  --on-danger: #FFFFFF;
+  --warning-color: #E08A00;
+  --info-color: #3B82F6;
+  --on-info: #FFFFFF;
+
+  /* 文字颜色 */
+  --text-primary: #16181D;
+  --text-secondary: #545C6B;
+  --text-muted: #8A92A3;
+  --text-disabled: #B4BAC6;
+
+  /* 背景颜色（surface 层级：页面 → 卡片 → 抬升元素） */
+  --bg-primary: #F4F5F7;
+  --bg-secondary: #FFFFFF;
+  --bg-tertiary: #EDEFF3;
+  --bg-elevated: #FFFFFF;
+  --bg-card: #FFFFFF;
+  --bg-hover: rgba(22, 24, 29, 0.05);
+  --bg-glass: rgba(255, 255, 255, 0.72);
+
+  /* 边框：极细发丝线，弱化“方框感” */
+  --border-color: rgba(22, 24, 29, 0.07);
+  --border-strong: rgba(22, 24, 29, 0.12);
+  --border-accent: rgba(184, 119, 15, 0.45);
+
+  /* 阴影：柔和多层，营造自然纵深 */
+  --shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 6px 20px rgba(16, 24, 40, 0.06);
+  --shadow-md: 0 2px 6px rgba(16, 24, 40, 0.06), 0 12px 32px rgba(16, 24, 40, 0.10);
+  --shadow-lg: 0 12px 40px rgba(16, 24, 40, 0.16);
+  --glow: 0 0 24px rgba(184, 119, 15, 0.18);
+
+  /* 圆角：整体放大，配合柔和阴影形成“现代卡片”质感 */
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-md: 16px;
+  --radius-lg: 20px;
+  --radius-xl: 24px;
+  --radius-2xl: 28px;
+  --radius-full: 9999px;
+
+  /* 兼容旧命名（部分组件仍在引用） */
+  --md-radius-none: 0;
+  --md-radius-1: 8px;
+  --md-radius-2: 12px;
+  --md-radius-3: 16px;
+  --md-radius-4: 20px;
+  --md-radius-5: 24px;
+  --md-radius-6: 28px;
+  --md-radius-full: 9999px;
+}
+
+/* ==================== 深色主题 ==================== */
+body.dark,
+[data-theme="dark"] {
+  --income-color: #FF6B6B;
+  --on-income: #2A0A0C;
+  --expense-color: #2ED47A;
+  --on-expense: #06231A;
+  --primary-color: #E0A63A;
+  --primary-hover: #D0952B;
+  --primary-dark: #B87F1F;
+  --primary-soft: rgba(224, 166, 58, 0.13);
+  --primary-rgb: 224, 166, 58;
+  --on-primary: #17110A;
+  --danger-color: #FF6B6B;
+  --on-danger: #2A0A0C;
+  --warning-color: #E0A63A;
+  --info-color: #6AA6FF;
+  --on-info: #06182E;
+
+  /* 文字颜色 */
+  --text-primary: #F5F7FA;
+  --text-secondary: #C3CAD6;
+  --text-muted: #8B94A5;
+  --text-disabled: #5C6678;
+
+  /* 背景颜色：更深邃的“午夜蓝”，层级靠明度差而非描边 */
+  --bg-primary: #0A101C;
+  --bg-secondary: #141C2B;
+  --bg-tertiary: #1E2839;
+  --bg-elevated: #26324A;
+  --bg-card: #141C2B;
+  --bg-hover: rgba(255, 255, 255, 0.06);
+  --bg-glass: rgba(20, 28, 43, 0.72);
+
+  /* 边框：几乎不可见的发丝线 */
+  --border-color: rgba(255, 255, 255, 0.07);
+  --border-strong: rgba(255, 255, 255, 0.13);
+  --border-accent: rgba(224, 166, 58, 0.5);
+
+  /* 阴影：深色下以“环境光”为主 */
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.30), 0 8px 24px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.40), 0 16px 40px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 16px 48px rgba(0, 0, 0, 0.6);
+  --glow: 0 0 28px rgba(224, 166, 58, 0.18);
+}
+
+/* 隐藏滚动条 — 安卓风格，内容渐变提示 */
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+#app {
+  min-height: 100vh;
+  max-width: 100%;
+  margin: 0 auto;
+  background-color: var(--bg-primary);
+}
+
+/* 通用按钮样式 */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 12px 24px;
+  border: none;
+  border-radius: var(--radius-md);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition: transform 0.18s var(--md-easing-standard), box-shadow 0.18s var(--md-easing-standard), background-color 0.18s var(--md-easing-standard);
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-primary {
+  background: var(--primary-color);
+  color: var(--on-primary);
+  box-shadow: var(--shadow);
+}
+
+.btn-primary:hover {
+  background: var(--primary-hover);
+  box-shadow: var(--shadow-md);
+}
+
+/* 按钮按压缩放效果 */
+.btn-primary:active {
+  transform: scale(0.97);
+}
+
+.btn-danger {
+  background: rgba(229, 72, 77, 0.12);
+  color: var(--danger-color);
+  border: 1px solid rgba(229, 72, 77, 0.22);
+}
+
+.btn-danger:hover {
+  background: rgba(229, 72, 77, 0.18);
+}
+
+.btn-default {
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+}
+
+.btn-default:hover {
+  background: var(--bg-hover);
+}
+
+.btn-block {
+  width: 100%;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none !important;
+}
+
+/* 卡片样式 */
+.card {
+  background: var(--bg-card);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+  margin-bottom: 16px;
+  border: 1px solid var(--border-color);
+  box-shadow: var(--shadow);
+  transition: background-color 0.3s ease, border-color 0.3s ease;
+}
+
+.card-title {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  margin-bottom: 16px;
+  color: var(--text-primary);
+}
+
+/* 列表样式 */
+.list-item {
+  display: flex;
+  align-items: center;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.list-item:last-child {
+  border-bottom: none;
+}
+
+/* 表单样式 */
+.form-group {
+  margin-bottom: 20px;
+}
+
+.form-label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-muted);
+}
+
+.form-input {
+  width: 100%;
+  padding: 14px 16px;
+  background: var(--bg-tertiary);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  font-size: 15px;
+  color: var(--text-primary);
+  transition: all 0.2s ease;
+}
+
+.form-input::placeholder {
+  color: var(--text-disabled);
+}
+
+.form-input:focus {
+  outline: none;
+  background: var(--bg-secondary);
+  border-color: var(--primary-color);
+  box-shadow: 0 0 0 4px var(--primary-soft);
+}
+
+/* 主色背景上的文字统一走 --on-primary：
+   浅色主题下金色偏深、深色主题下金色偏亮，固定用白字会出现看不清的情况，
+   这里用 !important 兜底各页面里既有/新增的“选中态”样式 */
+.btn-primary,
+.dialog-btn-primary,
+.inst-btn.confirm,
+.form-actions .btn-confirm,
+.type-tab.active,
+.icon-tab.active,
+.day-btn.active,
+.option-item.active,
+.category-item.active,
+.tx-action-btn.active,
+.fs-option.active,
+.chart-toggle span.active,
+.sort-btn:active:not(:disabled),
+.load-more-btn:hover:not(:disabled) {
+  color: var(--on-primary) !important;
+}
+
+.category-item.active .child-icon,
+.tx-action-btn.active svg,
+.fs-option.active svg {
+  color: var(--on-primary) !important;
+}
+
+/* 金额颜色 - 收入红色（中国习惯），支出绿色 */
+.amount-income {
+  color: var(--income-color);
+  font-weight: 600;
+}
+
+.amount-expense {
+  color: var(--expense-color);
+  font-weight: 600;
+}
+
+/* MD3 动画缓动函数 - 符合 Material Design 3 规范 */
+:root {
+  /* MD3 标准缓动曲线 */
+  --md-easing-linear: linear;
+  --md-easing-default: cubic-bezier(0.2, 0, 0, 1);
+  --md-easing-emphasized: cubic-bezier(0.2, 0, 0, 1);
+  --md-easing-emphasized-accelerate: cubic-bezier(0.3, 0, 0.8, 0.15);
+  --md-easing-emphasized-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --md-easing-standard: cubic-bezier(0.2, 0, 0, 1);
+  --md-easing-standard-accelerate: cubic-bezier(0.3, 0, 1, 1);
+  --md-easing-standard-decelerate: cubic-bezier(0, 0, 0.2, 1);
+}
+
+/* 动画 */
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.2s var(--md-easing-standard);
+}
+
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+
+.slide-up-enter-active,
+.slide-up-leave-active {
+  transition: transform 0.3s var(--md-easing-emphasized-decelerate);
+}
+
+.slide-up-enter-from,
+.slide-up-leave-to {
+  transform: translateY(100%);
+}
+
+/* MD3 弹窗动画 */
+.slide-in-enter-active,
+.slide-in-leave-active {
+  transition: transform 0.3s var(--md-easing-emphasized);
+}
+
+.slide-in-enter-from {
+  transform: translateY(100%);
+}
+
+.slide-in-leave-to {
+  transform: translateY(100%);
+}
+
+/* 缩放动画 */
+.zoom-enter-active,
+.zoom-leave-active {
+  transition: all 0.2s var(--md-easing-standard);
+}
+
+.zoom-enter-from,
+.zoom-leave-to {
+  opacity: 0;
+  transform: scale(0.9);
+}
+
+/* MD3 滚动条样式优化 */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--text-disabled);
+  border-radius: var(--radius-full, 9999px);
+  transition: background 0.2s ease;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
+
+::-webkit-scrollbar-thumb:active {
+  background: var(--text-primary);
+}
+
+/* 深色主题滚动条 */
+[data-theme="dark"] ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+[data-theme="dark"] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+[data-theme="dark"] ::-webkit-scrollbar-thumb:active {
+  background: rgba(255, 255, 255, 0.4);
+}
+
+/* ==================== 响应式布局 ==================== */
+
+/* 大屏幕 - 桌面端 */
+@media (min-width: 1024px) {
+  body {
+    background: linear-gradient(135deg, var(--bg-primary) 0%, var(--bg-tertiary) 100%);
+    min-height: 100vh;
+  }
+  
+  #app {
+    max-width: 800px;
+    margin: 0 auto;
+    min-height: 100vh;
+    background: var(--bg-secondary);
+    box-shadow: 0 0 60px rgba(0, 0, 0, 0.15);
+    border-left: 1px solid var(--border-color);
+    border-right: 1px solid var(--border-color);
+  }
+  
+  /* 卡片在大屏幕上更紧凑 */
+  .card {
+    margin: 16px 24px;
+    border-radius: var(--radius-lg);
+  }
+  
+  /* 统计页面图表更大 */
+  .chart-container {
+    height: 320px;
+  }
+  
+  /* 列表项更宽 */
+  .list-item {
+    padding: 16px 24px;
+  }
+  
+  /* 表单更宽 */
+  .form-group {
+    margin: 0 24px 20px;
+  }
+}
+
+/* 超大屏幕 */
+@media (min-width: 1440px) {
+  #app {
+    max-width: 900px;
+  }
+  
+  .card {
+    margin: 20px 32px;
+  }
+}
+
+/* 中等屏幕 - 平板 */
+@media (min-width: 768px) and (max-width: 1023px) {
+  #app {
+    max-width: 100%;
+  }
+  
+  .card {
+    margin: 16px 20px;
+  }
+}
+
+/* 小屏幕 - 手机 */
+@media (max-width: 767px) {
+  #app {
+    max-width: 100%;
+  }
+  
+  .card {
+    margin: 12px;
+    border-radius: var(--radius);
+  }
+  
+  .form-group {
+    margin-bottom: 16px;
+  }
+}
+
+/* 空状态 */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 60px 20px;
+  color: var(--text-muted);
+}
+
+.empty-state .empty-icon {
+  font-size: 48px;
+  margin-bottom: 16px;
+}
+
+.empty-state .empty-text {
+  font-size: 16px;
+}
+
+/* 横屏手机 */
+@media (max-height: 500px) and (orientation: landscape) {
+  .modal-content {
+    max-height: 70vh;
+  }
+}
+
+/* 小屏幕 */
+@media (max-width: 767px) {
+  #app {
+    max-width: 100%;
+  }
+}
+
+
+
+/* ==================== CSS SPRITE ICONS ==================== */
+.si {
+  display: inline-block;
+  background-image: url('/sprite.png');
+  background-repeat: no-repeat;
+  background-size: 1567.3469387755101% 1151.0204081632653%;
+  width: 100%;
+  height: 100%;
+}
+.si-salary { background-position: 1.5994436717663423% 1.5533980582524272%; }
+.si-investment { background-position: 10.361613351877608% 1.5533980582524272%; }
+.si-gift { background-position: 19.12378303198887% 1.5533980582524272%; }
+.si-bonus { background-position: 27.88595271210014% 1.5533980582524272%; }
+.si-housing { background-position: 36.648122392211405% 1.5533980582524272%; }
+.si-refund { background-position: 45.41029207232267% 1.5533980582524272%; }
+.si-food { background-position: 54.17246175243393% 1.5533980582524272%; }
+.si-grocery { background-position: 62.93463143254521% 1.5533980582524272%; }
+.si-feast { background-position: 71.69680111265647% 1.5533980582524272%; }
+.si-subway { background-position: 80.45897079276773% 1.5533980582524272%; }
+.si-bike { background-position: 89.221140472879% 1.5533980582524272%; }
+.si-taxi { background-position: 97.98331015299027% 1.5533980582524272%; }
+.si-car { background-position: 1.5994436717663423% 17.475728155339805%; }
+.si-parking { background-position: 10.361613351877608% 17.475728155339805%; }
+.si-charging { background-position: 19.12378303198887% 17.475728155339805%; }
+.si-repair { background-position: 27.88595271210014% 17.475728155339805%; }
+.si-clothes { background-position: 36.648122392211405% 17.475728155339805%; }
+.si-bag { background-position: 45.41029207232267% 17.475728155339805%; }
+.si-electronics { background-position: 54.17246175243393% 17.475728155339805%; }
+.si-shopping { background-position: 62.93463143254521% 17.475728155339805%; }
+.si-book { background-position: 71.69680111265647% 17.475728155339805%; }
+.si-mortgage { background-position: 80.45897079276773% 17.475728155339805%; }
+.si-utilities { background-position: 89.221140472879% 17.475728155339805%; }
+.si-water { background-position: 97.98331015299027% 17.475728155339805%; }
+.si-mobile { background-position: 1.5994436717663423% 33.398058252427184%; }
+.si-entertainment { background-position: 10.361613351877608% 33.398058252427184%; }
+.si-travel { background-position: 19.12378303198887% 33.398058252427184%; }
+.si-leisure { background-position: 27.88595271210014% 33.398058252427184%; }
+.si-lottery { background-position: 36.648122392211405% 33.398058252427184%; }
+.si-movie { background-position: 45.41029207232267% 33.398058252427184%; }
+.si-toy { background-position: 54.17246175243393% 33.398058252427184%; }
+.si-medicine { background-position: 62.93463143254521% 33.398058252427184%; }
+.si-insurance { background-position: 71.69680111265647% 33.398058252427184%; }
+.si-social { background-position: 80.45897079276773% 33.398058252427184%; }
+.si-express { background-position: 89.221140472879% 33.398058252427184%; }
+.si-wallet { background-position: 97.98331015299027% 33.398058252427184%; }
+.si-bank { background-position: 1.5994436717663423% 49.320388349514566%; }
+.si-card { background-position: 10.361613351877608% 49.320388349514566%; }
+.si-phone { background-position: 19.12378303198887% 49.320388349514566%; }
+.si-delivery { background-position: 27.88595271210014% 49.320388349514566%; }
+.si-coffee { background-position: 36.648122392211405% 49.320388349514566%; }
+.si-furniture { background-position: 45.41029207232267% 49.320388349514566%; }
+.si-transport { background-position: 54.17246175243393% 49.320388349514566%; }
+.si-plane { background-position: 62.93463143254521% 49.320388349514566%; }
+.si-train { background-position: 71.69680111265647% 49.320388349514566%; }
+.si-game { background-position: 80.45897079276773% 49.320388349514566%; }
+.si-music { background-position: 89.221140472879% 49.320388349514566%; }
+.si-ktv { background-position: 97.98331015299027% 49.320388349514566%; }
+.si-medical { background-position: 1.5994436717663423% 65.24271844660194%; }
+.si-hospital { background-position: 10.361613351877608% 65.24271844660194%; }
+.si-beauty { background-position: 19.12378303198887% 65.24271844660194%; }
+.si-fitness { background-position: 27.88595271210014% 65.24271844660194%; }
+.si-pet { background-position: 36.648122392211405% 65.24271844660194%; }
+.si-laundry { background-position: 45.41029207232267% 65.24271844660194%; }
+.si-education { background-position: 54.17246175243393% 65.24271844660194%; }
+.si-course { background-position: 62.93463143254521% 65.24271844660194%; }
+.si-certificate { background-position: 71.69680111265647% 65.24271844660194%; }
+.si-rent { background-position: 80.45897079276773% 65.24271844660194%; }
+.si-property { background-position: 89.221140472879% 65.24271844660194%; }
+.si-renovation { background-position: 97.98331015299027% 65.24271844660194%; }
+.si-communication { background-position: 1.5994436717663423% 81.16504854368932%; }
+.si-internet { background-position: 10.361613351877608% 81.16504854368932%; }
+.si-parttime { background-position: 19.12378303198887% 81.16504854368932%; }
+.si-housingfund { background-position: 27.88595271210014% 81.16504854368932%; }
+.si-donation { background-position: 36.648122392211405% 81.16504854368932%; }
+.si-sports { background-position: 45.41029207232267% 81.16504854368932%; }
+.si-camera { background-position: 54.17246175243393% 81.16504854368932%; }
+.si-office { background-position: 62.93463143254521% 81.16504854368932%; }
+.si-subscription { background-position: 71.69680111265647% 81.16504854368932%; }
+.si-penalty { background-position: 80.45897079276773% 81.16504854368932%; }
+.si-interest { background-position: 89.221140472879% 81.16504854368932%; }
+.si-other { background-position: 97.98331015299027% 81.16504854368932%; }
+.si-token { background-position: 1.5994436717663423% 97.0873786407767%; }
+.si-car_insurance { background-position: 10.361613351877608% 97.0873786407767%; }
+.si-other_income { background-position: 19.12378303198887% 97.0873786407767%; }
+.si-car_accessories { background-position: 27.88595271210014% 97.0873786407767%; }
+.si-other_expense { background-position: 36.648122392211405% 97.0873786407767%; }
+.si-training { background-position: 45.41029207232267% 97.0873786407767%; }
+.si-wine_tea { background-position: 54.17246175243393% 97.0873786407767%; }
+.si-medical_insurance { background-position: 62.93463143254521% 97.0873786407767%; }
+.si-accident_insurance { background-position: 71.69680111265647% 97.0873786407767%; }
+.si-hotel { background-position: 80.45897079276773% 97.0873786407767%; }
+.si-highway_toll { background-position: 89.221140472879% 97.0873786407767%; }
+/* ======================================================== */
