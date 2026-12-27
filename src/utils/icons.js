@@ -288,6 +288,51 @@ export const presetIcons = {
     name: '利息',
     svg: '<i class="si si-interest"></i>'
   },
+  // === 扩展分类图标（v2.0 新增，2D 扁平描边风格）===
+  token: {
+    name: '代币',
+    svg: '<i class="si si-token"></i>'
+  },
+  car_insurance: {
+    name: '车险',
+    svg: '<i class="si si-car_insurance"></i>'
+  },
+  other_income: {
+    name: '其他收入',
+    svg: '<i class="si si-other_income"></i>'
+  },
+  car_accessories: {
+    name: '汽车用品',
+    svg: '<i class="si si-car_accessories"></i>'
+  },
+  other_expense: {
+    name: '其他支出',
+    svg: '<i class="si si-other_expense"></i>'
+  },
+  training: {
+    name: '培训进修',
+    svg: '<i class="si si-training"></i>'
+  },
+  wine_tea: {
+    name: '烟酒茶',
+    svg: '<i class="si si-wine_tea"></i>'
+  },
+  medical_insurance: {
+    name: '医保',
+    svg: '<i class="si si-medical_insurance"></i>'
+  },
+  accident_insurance: {
+    name: '意外保险',
+    svg: '<i class="si si-accident_insurance"></i>'
+  },
+  hotel: {
+    name: '酒店',
+    svg: '<i class="si si-hotel"></i>'
+  },
+  highway_toll: {
+    name: '高速费',
+    svg: '<i class="si si-highway_toll"></i>'
+  },
   other: {
     name: '其他',
     svg: '<i class="si si-other"></i>'

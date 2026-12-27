@@ -71,6 +71,68 @@
           <div class="setting-arrow">›</div>
         </div>
 
+        <div class="setting-item" @click="restoreLatestBackup">
+          <div class="setting-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="1 4 1 10 7 10"/>
+              <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>
+            </svg>
+          </div>
+          <div class="setting-info">
+            <div class="setting-label">从最近备份恢复</div>
+            <div class="setting-desc">{{ latestBackupLabel() }}</div>
+          </div>
+          <div class="setting-arrow">›</div>
+        </div>
+
+        <div class="setting-item" :class="{ danger: storageUsageNearLimit }" @click="loadStorageUsage">
+          <div class="setting-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <ellipse cx="12" cy="5" rx="9" ry="3"/>
+              <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/>
+              <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>
+            </svg>
+          </div>
+          <div class="setting-info">
+            <div class="setting-label">存储占用</div>
+            <div class="setting-desc">{{ storageUsageLabel() }}</div>
+          </div>
+        </div>
+
+        <!-- 「所有文件访问」权限状态。只有原生端才显示（Web 端问不到，返回 null） -->
+        <div
+          v-if="fileAccessGranted !== null"
+          class="setting-item"
+          :class="{ danger: fileAccessGranted === false }"
+          @click="openFileAccessSettings"
+        >
+          <div class="setting-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+            </svg>
+          </div>
+          <div class="setting-info">
+            <div class="setting-label">文件访问权限</div>
+            <div class="setting-desc">{{ fileAccessLabel() }}</div>
+          </div>
+        </div>
+
+        <!-- 只在启动时真的从原生镜像捞回过数据才出现。
+             数据曾经出过事，用户得知道，才好去导一份备份。 -->
+        <div v-if="mirrorRestoredAt" class="setting-item danger" @click="dismissMirrorNotice">
+          <div class="setting-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+              <line x1="12" y1="9" x2="12" y2="13"/>
+              <line x1="12" y1="17" x2="12.01" y2="17"/>
+            </svg>
+          </div>
+          <div class="setting-info">
+            <div class="setting-label">上次启动从本地镜像恢复了数据</div>
+            <div class="setting-desc">{{ mirrorRestoredLabel() }} · 点此关闭提示</div>
+          </div>
+        </div>
+
         <div class="setting-item danger" @click="showClearConfirmModal = true">
           <div class="setting-icon">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -408,18 +470,21 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import request from '../utils/request'
 import { backupService } from '../utils/backup'
 import { localDatabaseService } from '../utils/localDatabase'
+import { getUsage } from '../utils/dbStorage.js'
+import { checkAllFilesAccess, requestAllFilesAccess } from '../utils/allFilesAccess.js'
+import { App as CapacitorApp } from '@capacitor/app'
 import { Filesystem, Directory } from '@capacitor/filesystem'
 import { categoryMapping } from '../config/categoryMapping'
+import { useUiStore } from '../stores/ui'
 
 // 全局 toast
+const ui = useUiStore()
 const showToast = (message, type = 'info') => {
-  if (window.$toast) {
-    window.$toast(message, type)
-  }
+  ui.showToast(message, type)
 }
 
 // 模态框状态
@@ -647,13 +712,11 @@ const startImport = async () => {
       page++
     }
     
-    console.log('数据库去重 Map 大小:', existingMap.size)
 
     // CSV 内部去重
     const csvDedupMap = new Map()
     const uniqueImportData = []
     let csvDuplicateCount = 0
-    const csvDuplicateKeys = [] // 记录重复的 key 用于调试
     
     const normalizeDate = (dateStr) => {
       if (!dateStr) return new Date().toISOString().split('T')[0]
@@ -682,27 +745,12 @@ const startImport = async () => {
       
       if (csvDedupMap.has(key)) {
         csvDuplicateCount++
-        csvDuplicateKeys.push({
-          key: key,
-          date: item.date,
-          category: item.category,
-          amount: item.amount,
-          remark: item.remark
-        })
       } else {
         csvDedupMap.set(key, true)
         uniqueImportData.push(item)
       }
     })
     
-    console.log('=== CSV 去重详情 ===')
-    console.log('CSV 原始数据:', importData.value.length, '条')
-    console.log('CSV 去重后:', uniqueImportData.length, '条')
-    console.log('CSV 重复:', csvDuplicateCount, '条')
-    if (csvDuplicateKeys.length > 0) {
-      console.log('CSV 重复的 key:', csvDuplicateKeys)
-    }
-    console.log('====================')
     importData.value = uniqueImportData
     const totalItems = importData.value.length
 
@@ -819,15 +867,6 @@ const startImport = async () => {
         if (existingMap.has(checkKey)) {
           duplicateCount++
           // 记录前 50 条重复的详细信息
-          if (duplicateCount <= 50) {
-            console.log(`重复数据 #${duplicateCount}:`, {
-              key: checkKey,
-              date: item.date,
-              category: item.category,
-              amount: item.amount,
-              remark: item.remark
-            })
-          }
           continue
         }
         
@@ -983,6 +1022,9 @@ const manualBackup = async () => {
     const result = await backupService.exportDatabase()
     if (result.success) {
       showToast(result.message || '备份成功', 'success')
+      if (result.needsAllFilesAccess) {
+        await offerAllFilesAccess()
+      }
     } else {
       showToast('备份失败：' + result.message, 'error')
     }
@@ -990,6 +1032,19 @@ const manualBackup = async () => {
     console.error('备份失败:', error)
     showToast('备份失败', 'error')
   }
+}
+
+// 备份只落进了应用私有目录时引导用户开权限。
+// 这是「导出拿不出来」的唯一原因，不解决的话 NAS 同步等于是没做。
+const offerAllFilesAccess = async () => {
+  const go = await showConfirmDialog(
+    '备份只写进了应用私有目录，文件管理器和 NAS 都扫不到。\n\n' +
+    '原因：Android 11 起，应用写公共目录需要「所有文件访问」权限。\n\n' +
+    '现在去开启吗？'
+  )
+  if (!go) return
+  await requestAllFilesAccess()
+  showToast('开启后请回来重新备份一次', 'success')
 }
 
 let isRestoring = false
@@ -1019,8 +1074,8 @@ const restoreData = async () => {
           window.dispatchEvent(new CustomEvent('data-imported', {
             detail: { count: result.count || 0, timestamp: Date.now() }
           }))
-          setTimeout(() => {
-            const reloadResult = localDatabaseService.reload()
+          setTimeout(async () => {
+            const reloadResult = await localDatabaseService.reload()
             if (reloadResult.success) {
               window.location.reload()
             } else {
@@ -1127,12 +1182,74 @@ const showConfirmDialog = (message) => {
   })
 }
 
+// 「从最近备份恢复」那一行的副标题。读的是自动备份记下的文件名，不是响应式
+// 数据，所以用普通函数而不是 computed，保证每次渲染都取到最新值。
+const latestBackupLabel = () => {
+  const name = localStorage.getItem('goldwise_latest_backup')
+  if (!name) return '暂无自动备份（安卓端每次写入后自动生成）'
+  const matched = name.match(/(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})/)
+  return matched ? `最近一次：${matched[1]} ${matched[2]}:${matched[3]}` : `最近一次：${name}`
+}
+
+// 启动时若从原生镜像整库恢复过（localStorage 被系统回收、或主数据解析失败），
+// localDatabase 会记下时间戳。这里提示出来：用户需要知道数据出过事。
+const mirrorRestoredAt = ref(localStorage.getItem('goldwise_mirror_restored_at'))
+const mirrorRestoredLabel = () => {
+  const ts = Number(mirrorRestoredAt.value)
+  if (!ts) return ''
+  const d = new Date(ts)
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+const dismissMirrorNotice = () => {
+  localStorage.removeItem('goldwise_mirror_restored_at')
+  mirrorRestoredAt.value = null
+}
+
+// 从最近一次自动备份恢复。原先 backup.js 只把文件名写进 goldwise_latest_backup
+// 却没人读，用户只能自己拿系统文件选择器翻到 Documents/GoldWise/
+const restoreLatestBackup = async () => {
+  const name = localStorage.getItem('goldwise_latest_backup')
+  if (!name) {
+    showToast('还没有自动备份可以恢复', 'error')
+    return
+  }
+  if (!await showConfirmDialog(`确定从最近的自动备份恢复吗？\n\n文件：${name}\n\n警告：当前数据将被覆盖！`)) {
+    return
+  }
+
+  try {
+    const result = await backupService.restoreLatestBackup()
+    if (!result.success) {
+      showToast('恢复失败：' + result.message, 'error')
+      return
+    }
+    showToast(result.message || '恢复成功', 'success')
+    window.dispatchEvent(new CustomEvent('data-imported', {
+      detail: { count: result.count || 0, timestamp: Date.now() }
+    }))
+    setTimeout(() => window.location.reload(), 1500)
+  } catch (error) {
+    console.error('从最近备份恢复失败:', error)
+    showToast('恢复失败：' + error.message, 'error')
+  }
+}
+
 const clearAllData = async () => {
   try {
+    // 清空不可逆，而 /clear-all 又被排除在自动备份之外，所以必须在这里自己
+    // 先落一份快照：备份没成功就干脆不清，别把唯一的一份数据赌进去。
+    // 这份快照会成为"最近一次自动备份"，清空后可用上面的入口一键找回。
+    const snapshot = await backupService.exportDatabase()
+    if (!snapshot.success) {
+      showToast('清空前备份失败，已取消清空：' + snapshot.message, 'error')
+      return
+    }
+
     await request.delete('/clear-all')
     showClearConfirmModal.value = false
     showClearDoubleConfirm.value = false
-    showToast('数据已清空', 'success')
+    showToast('数据已清空，可用「从最近备份恢复」找回', 'success')
     window.dispatchEvent(new CustomEvent('data-imported', {
       detail: { count: 0, timestamp: Date.now(), cleared: true }
     }))
@@ -1166,11 +1283,84 @@ const formatNumber = (num) => {
   return Math.round(n * 100) / 100
 }
 
+// 存储占用。以前只有一条 console.warn，用户界面上完全看不到，
+// 真撞上 localStorage 5MB 上限时（应用会直接拒绝写入）才发现就晚了。
+const storageUsage = ref(null)
+const loadStorageUsage = async () => {
+  try {
+    storageUsage.value = await getUsage()
+  } catch (error) {
+    console.warn('[Settings] 读取存储占用失败:', error)
+    storageUsage.value = null
+  }
+}
+const formatBytes = (bytes) => {
+  if (bytes >= 1024 * 1024) return (bytes / 1024 / 1024).toFixed(1) + 'MB'
+  return Math.round(bytes / 1024) + 'KB'
+}
+const storageUsageLabel = () => {
+  const u = storageUsage.value
+  if (!u) return '点此查看当前占用'
+  if (u.limitBytes) {
+    return `已用 ${formatBytes(u.bytes)} / 上限约 ${formatBytes(u.limitBytes)}（localStorage）`
+  }
+  return `已用 ${formatBytes(u.bytes)} · IndexedDB（受磁盘可用空间限制）`
+}
+// 只有 localStorage 回退路径会真的撞墙，那里才需要变红
+const storageUsageNearLimit = computed(() => {
+  const u = storageUsage.value
+  return !!(u && u.warnBytes && u.bytes > u.warnBytes)
+})
+
+// 「所有文件访问」权限状态。null = 问不到（Web 端，或装的是没带该插件的旧包），
+// 这时不显示这一行 —— 否则会一直提示一个根本开不了的东西
+const fileAccessGranted = ref(null)
+const refreshFileAccess = async () => {
+  fileAccessGranted.value = await checkAllFilesAccess()
+}
+const fileAccessLabel = () => {
+  if (fileAccessGranted.value === true) return '已开启，备份会写进 Documents/GoldWise'
+  return '未开启 —— 备份只能落进应用私有目录，文件管理器/NAS 看不到'
+}
+const openFileAccessSettings = async () => {
+  if (fileAccessGranted.value === true) {
+    await refreshFileAccess()
+    return
+  }
+  const go = await showConfirmDialog(
+    '开启「所有文件访问」后，备份才会写进手机公共目录 Documents/GoldWise，\n' +
+    '文件管理器和 NAS 才能看到。\n\n现在去开启吗？（开启后回到本页会自动刷新）'
+  )
+  if (!go) return
+  await requestAllFilesAccess()
+}
+
 // 生命周期
+let appStateListener = null
 onMounted(async () => {
   const saved = localStorage.getItem('cycleStartDay')
   if (saved) {
     cycleStartDay.value = parseInt(saved)
+  }
+  loadStorageUsage()
+  refreshFileAccess()
+  // 用户是被我们送去系统设置页开权限的，回到应用时要自动重查一遍，
+  // 否则他会看到权限行还写着「未开启」，以为没生效
+  try {
+    appStateListener = await CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+      if (!isActive) return
+      refreshFileAccess()
+      loadStorageUsage()
+    })
+  } catch {
+    // 浏览器端没有这个事件
+  }
+})
+
+onUnmounted(() => {
+  if (appStateListener) {
+    appStateListener.remove()
+    appStateListener = null
   }
 })
 </script>
@@ -1186,8 +1376,12 @@ onMounted(async () => {
 }
 
 .page-header {
-  padding: 16px 20px;
-  padding-top: calc(16px + env(safe-area-inset-top, 33px));
+  display: flex;
+  align-items: center;
+  padding: 8px 16px;
+  padding-top: calc(8px + env(safe-area-inset-top, 33px));
+  min-height: 56px;
+  box-sizing: border-box;
   background: var(--bg-secondary);
   border-bottom: 1px solid var(--border-color);
   position: sticky;

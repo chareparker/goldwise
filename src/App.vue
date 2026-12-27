@@ -25,17 +25,16 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Keyboard } from '@capacitor/keyboard'
-import { useAppStore } from './stores/app'
+import { useUiStore } from './stores/ui'
 import TabBar from './components/TabBar.vue'
 import DesktopLayout from './components/DesktopLayout.vue'
 import Toast from './components/Toast.vue'
 import { gestureHandler } from './utils/gesture'
-import { themeManager } from './utils/theme'
 import { hapticFeedback } from './utils/haptic'
 
 const route = useRoute()
 const router = useRouter()
-const appStore = useAppStore()
+const uiStore = useUiStore()
 const toastRef = ref(null)
 
 // 检测宽屏（>=1024px）
@@ -55,12 +54,14 @@ const showTabBar = computed(() => {
 // 右滑/左滑返回处理（含右边缘左滑，绕过 MIUI 键盘打开时系统手势失效的问题）
 const handleSwipeRight = () => {
   if (isDesktop.value) return
-  if (window.__navLocked) return
+  if (uiStore.navLocked) return
+  // 页面内优先处理的返回：与硬件返回键保持一致，
+  // 例如流水页搜索框展开时先收起搜索，而不是直接离开页面
+  if (uiStore.handleBack()) return
   if (window.history.length > 1) {
     hapticFeedback.vibrate('tick')
     // 设置导航锁：防止同一滑动被系统返回手势（backButton）再次处理导致双重返回
-    window.__navLocked = true
-    setTimeout(() => { window.__navLocked = false }, 300)
+    uiStore.lockNavigation(300)
     router.back()
   }
 }
@@ -72,8 +73,8 @@ const showToast = (message, type = 'info', duration = 2000) => {
   }
 }
 
-// 暴露给全局使用
-window.$toast = showToast
+// 注册到全局 UI store，供各页面调用
+uiStore.registerToast(showToast)
 
 // 软键盘回车键统一处理：文本输入框上按「完成」后收起键盘
 // 各页面不用再逐个绑定，之后新增的输入框也自动生效
@@ -89,7 +90,6 @@ const handleGlobalEnter = (e) => {
 }
 
 onMounted(() => {
-  themeManager.init()
   hapticFeedback.init()
   gestureHandler.bindSwipeRight(handleSwipeRight)
   window.addEventListener('resize', handleResize)

@@ -1,5 +1,5 @@
 <template>
-  <div class="transactions-page" @scroll="handleScroll" @touchstart.passive="onListTouchStart" @touchmove="onListTouchMove" @touchend="onListTouchEnd" @touchcancel="onListTouchEnd">
+  <div ref="pageRef" class="transactions-page" @scroll="handleScroll" @touchstart.passive="onListTouchStart" @touchmove="onListTouchMove" @touchend="onListTouchEnd" @touchcancel="onListTouchEnd" @wheel.passive="onAnchorUserInteract">
     <!-- 头部 -->
     <div class="tx-header">
       <div class="tx-header-row">
@@ -8,7 +8,7 @@
           <span class="tx-balance-value" :class="(stats.balance || 0) >= 0 ? 'amount-income' : 'amount-expense'">¥{{ formatNumber(stats.balance || 0) }}</span>
         </div>
         <div class="tx-header-actions">
-          <button class="tx-action-btn" @pointerdown.prevent.stop="toggleSearchBar" :class="{ active: showSearchBar }">
+          <button class="tx-action-btn" aria-label="搜索" @pointerdown.prevent.stop="toggleSearchBar" :class="{ active: showSearchBar }">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="8" stroke="currentColor" stroke-width="2"/><path d="M17 17l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           </button>
         </div>
@@ -35,6 +35,9 @@
       <transition name="search-slide">
         <div v-if="showSearchBar" class="tx-search-bar">
           <input ref="searchInputRef" v-model="keyword" type="text" placeholder="搜索分类、账户、金额、备注..." enterkeyhint="search" @input="debounceSearch" />
+          <button v-if="keyword" class="tx-search-clear" aria-label="清空搜索" @pointerdown.prevent.stop="clearKeyword">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
         </div>
       </transition>
     </div>
@@ -42,9 +45,18 @@
     <!-- 交易列表 - 使用 trackBy 优化 -->
     <div class="transaction-list">
       <div class="transaction-list-inner" :key="listRenderKey" :class="switchClass">
-        <template v-for="item in groupedTransactions" :key="item._type === 'date' ? item._id : item.id">
-          <div v-if="item._type === 'date'" class="date-separator">
-            <span>{{ formatDateLabel(item._date) }}</span>
+        <template v-for="item in groupedTransactions" :key="item._type === 'date' ? item._id : (item._id || item.id)">
+          <div v-if="item._type === 'date'" class="date-separator" :data-date="item._date">
+            <span class="date-label">{{ formatDateLabel(item._date) }}</span>
+            <span class="date-rule" aria-hidden="true"></span>
+            <span v-if="item._income > 0 || item._expense > 0" class="date-day-sum">
+              <span v-if="item._expense > 0" class="day-sum-item day-sum-expense">
+                <span class="day-sum-tag">支</span>{{ formatDayAmount(item._expense) }}
+              </span>
+              <span v-if="item._income > 0" class="day-sum-item day-sum-income">
+                <span class="day-sum-tag">收</span>{{ formatDayAmount(item._income) }}
+              </span>
+            </span>
           </div>
           <div v-else
             class="tx-swipe"
@@ -54,7 +66,7 @@
             @touchend="onSwipeEnd($event, item)"
             @touchcancel="onSwipeEnd($event, item)"
           >
-            <button class="tx-swipe-del" @click.stop="askDelete(item)">删除</button>
+            <button class="tx-swipe-del" :class="{ shown: itemOffset(item) !== 0 }" @click.stop="askDelete(item)">删除</button>
             <div
               class="transaction-item"
               :class="{ 'is-revealed': itemOffset(item) !== 0 }"
@@ -193,23 +205,37 @@ import { Keyboard } from '@capacitor/keyboard'
 import { getIconByKey, defaultIcon } from '../utils/icons'
 import { useToast } from '../composables/useToast'
 import { useAppStore } from '../stores/app'
+import { useUiStore } from '../stores/ui'
 import DateRangeSheet from '../components/DateRangeSheet.vue'
 import WheelPicker from '../components/WheelPicker.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import { getCycleRange } from '../utils/billingCycle'
 
 const router = useRouter()
 const appStore = useAppStore()
+const ui = useUiStore()
 
 const { showToast } = useToast()
 
 const transactions = ref([])
+// 每日收支合计，由接口按「整段筛选条件」一次性算好，和分页无关
+const dailyStats = ref({})
 const groupedTransactions = computed(() => {
   const result = []
   let lastDate = null
+  // 列表是纯时间倒序：未到期的分期自然排在今天上方，日期分隔线照常按天显示，
+  // 「打开先看到今天」靠初始滚动定位（scrollToTodayAnchor）实现，不改动记录顺序
   for (const t of transactions.value) {
     const date = dayjs(t.datetime).format('YYYY-MM-DD')
     if (date !== lastDate) {
-      result.push({ _type: 'date', _date: date, _id: `date-${date}` })
+      const dayStat = dailyStats.value[date]
+      result.push({
+        _type: 'date',
+        _date: date,
+        _id: `date-${date}`,
+        _income: dayStat?.income || 0,
+        _expense: dayStat?.expense || 0
+      })
       lastDate = date
     }
     result.push(t)
@@ -231,14 +257,8 @@ const formatDate = (d) => dayjs(d).format('YYYY-MM-DD')
 // 默认查询范围：设置了账期起始日就按当前账期，否则按当前自然月
 const getDefaultRange = () => {
   cycleStartDay.value = getCycleStartDay()
-  const now = dayjs()
-  if (cycleStartDay.value > 1) {
-    const start = now.date() >= cycleStartDay.value
-      ? now.date(cycleStartDay.value)
-      : now.subtract(1, 'month').date(cycleStartDay.value)
-    return { start: formatDate(start), end: formatDate(start.add(1, 'month').subtract(1, 'day')) }
-  }
-  return { start: formatDate(now.startOf('month')), end: formatDate(now.endOf('month')) }
+  const range = getCycleRange(formatDate(dayjs()), cycleStartDay.value)
+  return { start: range.start, end: range.end }
 }
 
 const defaultRange = getDefaultRange()
@@ -258,17 +278,41 @@ const showTripleWheel = ref(false)
 const expandedCreditCards = ref(false)
 const searchInputRef = ref(null)
 
-// 搜索按钮：展开时自动聚焦并唤起软键盘，收起时一并关掉键盘
+// 清空搜索内容：取消尚未触发的防抖请求，让列表恢复未筛选状态
+const clearKeyword = () => {
+  clearTimeout(searchTimeout)
+  searchTimeout = null
+  if (keyword.value === '') return
+  keyword.value = ''
+  fetchTransactions(true)
+}
+
+// 收起搜索：一并清空已输入的内容（搜索按钮、返回键共用同一套收尾逻辑）
+const closeSearchBar = () => {
+  showSearchBar.value = false
+  searchInputRef.value?.blur()
+  Keyboard.hide().catch(() => {})
+  clearKeyword()
+}
+
+// 搜索按钮：展开时自动聚焦并唤起软键盘，收起时关闭键盘并清空内容
 const toggleSearchBar = async () => {
-  showSearchBar.value = !showSearchBar.value
   if (showSearchBar.value) {
-    await nextTick()
-    searchInputRef.value?.focus()
-    Keyboard.show().catch(() => {})
-  } else {
-    searchInputRef.value?.blur()
-    Keyboard.hide().catch(() => {})
+    closeSearchBar()
+    return
   }
+  showSearchBar.value = true
+  await nextTick()
+  searchInputRef.value?.focus()
+  Keyboard.show().catch(() => {})
+}
+
+// 返回键优先处理：搜索框展开时先收起搜索并清空内容，
+// 返回 true 表示这次返回已被消费，再按一次才会离开流水页
+const handleBackPressed = () => {
+  if (!showSearchBar.value) return false
+  closeSearchBar()
+  return true
 }
 
 // 时间范围显示：同年时结束日期省略年份
@@ -581,6 +625,7 @@ const confirmDeleteTransaction = async () => {
   if (!tx) return
   try {
     await request.delete(`/transactions/${tx.id}`)
+    applyDeleteToStats(tx)
     transactions.value = transactions.value.filter((t) => t.id !== tx.id)
     showToast('已删除', 'success')
   } catch (e) {
@@ -626,7 +671,7 @@ const pullText = computed(() => {
 
 const noMoreText = computed(() => atRenderLimit.value
   ? `已显示最近 ${MAX_RENDER_COUNT} 条，可能有更早的记录没显示，缩小时间范围或加筛选条件可看全`
-  : '没有更多了，上滑查看更早的记录')
+  : '已显示全部记录')
 
 const pullIndicatorStyle = computed(() => {
   if (pullDirection.value > 0) {
@@ -641,6 +686,7 @@ const getListScroller = (el) => {
 }
 
 const onListTouchStart = (e) => {
+  anchorUserMoved = true
   pullArmed = false
   pullState.value = 'none'
   // 弹层/转轮打开或触摸落在头部区域时不响应拉动切换
@@ -750,7 +796,6 @@ const fetchTransactions = async (reset = false) => {
       page: currentPage.value,
       limit: limit
     }
-    console.log('请求交易列表，筛选条件:', params)
     
     if (keyword.value) {
       params.keyword = keyword.value
@@ -766,7 +811,6 @@ const fetchTransactions = async (reset = false) => {
     }
     
     const res = await request.get('/transactions', { params })
-    console.log('后端返回的交易列表:', res.transactions?.length || res.data?.length, '条')
     
     const newTransactions = res.transactions || res.data || []
     
@@ -780,6 +824,10 @@ const fetchTransactions = async (reset = false) => {
     }
     
     stats.value = res.stats || { total_income: 0, total_expense: 0, balance: 0 }
+    // 每日合计只跟筛选条件有关，第一页取一次就够；翻页时不再重复整表扫描
+    if (currentPage.value === 1) {
+      dailyStats.value = res.dailyStats || {}
+    }
     hasMore.value = newTransactions.length === limit && transactions.value.length < MAX_RENDER_COUNT
     // 这一页取满了说明后面还有记录；此时又不能再加，就是撞到渲染上限了
     atRenderLimit.value = !hasMore.value && newTransactions.length === limit
@@ -790,12 +838,120 @@ const fetchTransactions = async (reset = false) => {
   } finally {
     isLoading.value = false
   }
+
+  // 每次重新加载（进入页面 / 换筛选 / 切月份）后都把视口定位到今天，而不是停在最上面那几条未来分期
+  if (reset) await scrollToTodayAnchor()
+}
+
+// ===== 初始定位到今天 =====
+// 列表本身是纯时间倒序（未到期的分期排在今天上方），打开时滚动到今天所在的日期分隔条，
+// 想看今天之后的流水，从今天往上滑即可，不会丢记录
+const pageRef = ref(null)
+let anchorScrollToken = 0
+// 用户已经动手滑动过，就不再自动把视口拉回今天
+let anchorUserMoved = false
+const onAnchorUserInteract = () => { anchorUserMoved = true }
+
+// 找到第一条「日期 <= 今天」的日期分隔条：今天有记录时就是今天，今天没记录时是最新的过去日期
+const findTodayAnchorEl = () => {
+  const page = pageRef.value
+  if (!page) return null
+  const today = dayjs().format('YYYY-MM-DD')
+  for (const el of page.querySelectorAll('.date-separator')) {
+    if ((el.dataset.date || '') <= today) return el
+  }
+  return null
+}
+
+// 让锚点行的顶边正好贴在吸顶头部的下沿。用两者当前可视位置的差值来修正，
+// 不拿 offsetHeight 自己算：头部里的信用卡区等是异步渲染/展开的，高度可能晚一拍才定下来，
+// 直接算偏移量在手机上会被挤进头部下面
+const alignTodayAnchor = () => {
+  const page = pageRef.value
+  if (!page) return
+  const anchor = findTodayAnchorEl()
+  if (!anchor) {
+    // 整个列表都是未来记录（比如切到了下个月）：没有「今天」可对齐，直接停在顶部
+    page.scrollTop = 0
+    return
+  }
+  const header = page.querySelector('.tx-header')
+  const headerBottom = header
+    ? header.getBoundingClientRect().bottom
+    : page.getBoundingClientRect().top
+  const delta = anchor.getBoundingClientRect().top - headerBottom
+  if (Math.abs(delta) > 0.5) {
+    page.scrollTop = Math.max(0, page.scrollTop + delta)
+  }
+}
+
+const scrollToTodayAnchor = async () => {
+  const token = ++anchorScrollToken
+  anchorUserMoved = false
+  await nextTick()
+  // 上方未来分期太多时，今天可能还没进入已加载的页，继续往后取直到锚点出现或真的到底
+  while (pageRef.value && !findTodayAnchorEl() && hasMore.value && !isLoading.value) {
+    await fetchTransactions(false)
+    if (token !== anchorScrollToken) return
+    await nextTick()
+  }
+  if (token !== anchorScrollToken) return
+  await nextTick()
+  if (!pageRef.value) return
+  alignTodayAnchor()
+  // 异步内容（分类图标、信用卡区、字体）晚一点撑开布局时再校一次；
+  // 期间用户自己滑动了就不要再抢视口
+  const settle = async (ms) => {
+    await new Promise((r) => setTimeout(r, ms))
+    if (token !== anchorScrollToken || anchorUserMoved) return false
+    alignTodayAnchor()
+    return true
+  }
+  requestAnimationFrame(() => {
+    if (token === anchorScrollToken && !anchorUserMoved) alignTodayAnchor()
+  })
+  if (await settle(90)) await settle(280)
 }
 
 const formatNumber = (num) => {
   // 使用 Math.round 避免浮点数精度问题，保留两位小数
   const value = Math.round((parseFloat(num || 0) + Number.EPSILON) * 100) / 100
   return value.toFixed(2)
+}
+
+// 日期分隔线上的当日合计：过万自动换成「万」，避免大额时把一行撑变形。
+// 1 万以下仍保留两位小数，用户看到的就是原始金额
+const formatDayAmount = (num) => {
+  const value = Math.abs(parseFloat(num) || 0)
+  if (value >= 10000) {
+    const wan = Math.round((value / 10000) * 100) / 100
+    return `¥${wan.toFixed(2).replace(/\.?0+$/, '')}万`
+  }
+  return `¥${(Math.round((value + Number.EPSILON) * 100) / 100).toFixed(2)}`
+}
+
+// 删除一笔流水后同步当日合计和顶部汇总，不用整页重新拉数据，
+// 否则列表会跳回顶部、用户刚翻到的位置就丢了
+const applyDeleteToStats = (tx) => {
+  const amount = Math.abs(parseFloat(tx.amount) || 0)
+  const day = dayjs(tx.datetime).format('YYYY-MM-DD')
+  const bucket = dailyStats.value[day]
+  if (bucket) {
+    const key = tx.type === 'income' ? 'income' : 'expense'
+    bucket[key] = Math.max(0, Math.round(((bucket[key] || 0) - amount + Number.EPSILON) * 100) / 100)
+  }
+
+  const totalIncome = tx.type === 'income'
+    ? Math.max(0, (stats.value.total_income || 0) - amount)
+    : (stats.value.total_income || 0)
+  const totalExpense = tx.type === 'expense'
+    ? Math.max(0, (stats.value.total_expense || 0) - amount)
+    : (stats.value.total_expense || 0)
+  stats.value = {
+    total_income: Math.round((totalIncome + Number.EPSILON) * 100) / 100,
+    total_expense: Math.round((totalExpense + Number.EPSILON) * 100) / 100,
+    balance: Math.round((totalIncome - totalExpense + Number.EPSILON) * 100) / 100
+  }
 }
 
 const formatTime = (datetime) => {
@@ -942,7 +1098,6 @@ const fetchCreditCardAccounts = async () => {
     const res = await request.get('/accounts')
     creditCardAccounts.value = res.filter(a => a.type === 'credit')
     computeCreditCardBalances()
-    console.log('加载信用卡账户:', creditCardAccounts.value.length, '个')
   } catch (error) {
     console.error('加载信用卡账户失败:', error)
   }
@@ -957,12 +1112,6 @@ const fetchCategories = async () => {
   try {
     const res = await request.get('/categories')
     categories.value = res
-    console.log('获取到的分类数据:', categories.value.map(c => ({ 
-      id: c.id, 
-      name: c.name, 
-      type: c.type, 
-      parent_id: c.parent_id 
-    })))
     // 清空图标缓存，确保使用最新的分类数据
     iconCache.clear()
     transactionIconCache.clear()
@@ -972,20 +1121,24 @@ const fetchCategories = async () => {
 }
 
 const handleDataImported = (event) => {
-  console.log('收到数据导入事件，刷新交易列表:', event.detail)
   fetchTransactions(true)
 }
 
 onMounted(async () => {
   await fetchCategories()
-  await fetchTransactions()
+  // 信用卡区属于吸顶头部的一部分：先把它渲染完再定位，否则头部长高后会把「今天」那一行挤到头部下面
   await fetchCreditCardAccounts()
-  
+  // 走 reset 分支，加载完成后会自动滚动定位到今天（未来分期留在今天上方，可上滑查看）
+  await fetchTransactions(true)
+
+  // 注册返回键优先处理（由 main.js 的 backButton / 右滑返回处理器调用）
+  ui.registerBackHandler(handleBackPressed)
   window.addEventListener('data-imported', handleDataImported)
 })
 
 onUnmounted(() => {
   clearTimeout(searchTimeout)
+  ui.unregisterBackHandler(handleBackPressed)
   window.removeEventListener('data-imported', handleDataImported)
 })
 </script>
@@ -995,6 +1148,9 @@ onUnmounted(() => {
   height: 0;
   min-height: 100%;
   overflow-y: auto;
+  /* 关掉浏览器的滚动锚定：头部异步撑高时浏览器会自作主张补偿 scrollTop，
+     把原本对齐在头部下方的「今天」那一行顶进吸顶头部里 */
+  overflow-anchor: none;
   background-color: var(--bg-secondary);
 }
 
@@ -1173,11 +1329,12 @@ onUnmounted(() => {
 /* 搜索栏 */
 .tx-search-bar {
   margin-top: 8px;
+  position: relative;
 }
 
 .tx-search-bar input {
   width: 100%;
-  padding: 8px 12px;
+  padding: 8px 34px 8px 12px;
   border: 1px solid var(--border-color);
   border-radius: var(--radius);
   background: var(--bg-secondary);
@@ -1190,6 +1347,27 @@ onUnmounted(() => {
 .tx-search-bar input:focus { border-color: var(--primary-color); }
 
 .tx-search-bar input::placeholder { color: var(--text-disabled); font-size: 12px }
+
+/* 清空按钮：只在输入框有内容时显示 */
+.tx-search-clear {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.tx-search-clear:active { opacity: 0.6; }
 
 /* 搜索栏动画 */
 .search-slide-enter-active,
@@ -1287,7 +1465,7 @@ onUnmounted(() => {
 
 .fs-confirm-btn:active { opacity: 0.85 }
 
-/* 转轮面板通用样式（与 YearMonthWheel 统一） */
+/* 转轮面板通用样式（与 DateTimeWheel 统一） */
 .ymw-overlay {
   position: fixed;
   inset: 0;
@@ -1414,23 +1592,68 @@ onUnmounted(() => {
 .pull-fade-enter-active, .pull-fade-leave-active { transition: opacity 0.18s ease, transform 0.18s ease; }
 .pull-fade-enter-from, .pull-fade-leave-to { opacity: 0; transform: translateX(-50%) translateY(6px); }
 
+/* 日期分隔线：左边日期、中间一条细线、右边当日「支/收」合计。
+   左侧日期可以有省略号（极端窄屏），右侧金额靠右固定不换行——
+   之前把日期放在两条 ::before/::after 细线中间，再加金额一挤就会断行/错位 */
 .date-separator {
   display: flex;
   align-items: center;
+  gap: 8px;
   padding: 10px 4px 6px;
   font-size: 13px;
   font-weight: 500;
   color: var(--text-muted);
+  min-width: 0;
 }
-.date-separator::before,
-.date-separator::after {
-  content: '';
-  flex: 1;
+
+.date-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.date-rule {
+  flex: 1 1 auto;
+  min-width: 4px;
   height: 1px;
   background: var(--border-color);
 }
-.date-separator::before { margin-right: 10px; }
-.date-separator::after  { margin-left: 10px; }
+
+.date-day-sum {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  max-width: 64%;
+  overflow: hidden;
+}
+
+.day-sum-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 1px;
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  /* 数字等宽：金额变化时列宽不跳动 */
+  font-variant-numeric: tabular-nums;
+  font-family: 'SF Mono', 'JetBrains Mono', 'DIN', 'Menlo', monospace;
+  letter-spacing: -0.2px;
+}
+
+.day-sum-tag {
+  font-size: 10px;
+  font-weight: 500;
+  opacity: 0.85;
+  margin-right: 1px;
+}
+
+.day-sum-expense { color: var(--expense-color, #2e7d32); }
+.day-sum-income { color: var(--income-color, #c62828); }
 
 /* 左滑删除：删除按钮垫在底层，内容层左滑后露出 */
 .tx-swipe {
@@ -1457,6 +1680,16 @@ onUnmounted(() => {
   font-weight: 600;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  /* 没滑开时彻底藏起来：卡片圆角和独立合成层的边缘会有 1px 抗锯齿缝隙，
+     安卓 WebView 上会从右边透出一条红边，像删除按钮漏出来了一样。
+     收起动画（0.22s）结束后再隐藏，过程里由滑回的卡片盖住 */
+  visibility: hidden;
+  transition: visibility 0s linear 0.22s;
+}
+
+.tx-swipe-del.shown {
+  visibility: visible;
+  transition-delay: 0s;
 }
 
 .tx-swipe-del:active { filter: brightness(0.94) }

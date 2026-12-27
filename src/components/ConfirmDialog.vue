@@ -217,17 +217,18 @@ export default {
   line-height: 1.55;
 }
 
+/* 两个按钮等分整行宽度：之前是各自 min-width 88px 居中，对话框一宽就显得按钮又小又飘 */
 .dialog-actions {
   display: flex;
-  justify-content: center;
-  gap: 10px;
+  gap: 12px;
   padding-top: 2px;
 }
 
 .dialog-btn {
-  min-width: 88px;
+  flex: 1 1 0;
+  min-width: 0;
   height: 50px;
-  padding: 0 24px;
+  padding: 0 16px;
   font-size: 16px;
   font-weight: 600;
   border-radius: var(--radius-md);

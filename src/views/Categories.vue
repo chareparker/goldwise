@@ -16,21 +16,53 @@
       </button>
     </div>
 
-    <!-- 类型切换 -->
-    <div class="type-tabs">
-      <div
-        class="type-tab"
-        :class="{ active: currentType === 'expense' }"
-        @pointerdown.prevent.stop="currentType = 'expense'"
-      >
-        支出
+    <!-- 类型切换 + 搜索（一起吸顶） -->
+    <div class="cat-sticky">
+      <div class="type-tabs">
+        <div
+          class="type-tab"
+          :class="{ active: currentType === 'expense' }"
+          @pointerdown.prevent.stop="currentType = 'expense'"
+        >
+          支出
+        </div>
+        <div
+          class="type-tab"
+          :class="{ active: currentType === 'income' }"
+          @pointerdown.prevent.stop="currentType = 'income'"
+        >
+          收入
+        </div>
       </div>
-      <div
-        class="type-tab"
-        :class="{ active: currentType === 'income' }"
-        @pointerdown.prevent.stop="currentType = 'income'"
-      >
-        收入
+
+      <!-- 分类搜索：按名称找，一级分类命中整组保留，二级分类命中只留命中的那几项 -->
+      <div class="cat-search">
+        <div class="cat-search-box">
+          <svg class="cat-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="7"/>
+            <path d="M20 20l-3.5-3.5" stroke-linecap="round"/>
+          </svg>
+          <input
+            ref="searchInputRef"
+            v-model="searchKeyword"
+            type="text"
+            class="cat-search-input"
+            placeholder="搜索分类名称"
+            enterkeyhint="search"
+            autocomplete="off"
+          />
+          <button
+            v-if="searchKeyword"
+            type="button"
+            class="cat-search-clear"
+            aria-label="清空搜索"
+            @pointerdown.prevent.stop="clearSearch"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M6 6l12 12M18 6L6 18" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
       </div>
     </div>
 
@@ -40,12 +72,12 @@
         v-for="category in filteredCategories"
         :key="category.id"
         class="category-group"
-        draggable="true"
+        :draggable="!isSearching"
         @dragstart="handleDragStart($event, category)"
         @dragover="handleDragOver"
         @drop="handleDrop($event, category)"
         @dragend="handleDragEnd"
-        :class="{ 'dragging': draggingCategory === category }"
+        :class="{ 'dragging': draggingCategory === category, 'searching': isSearching }"
       >
         <div class="category-parent" @click="openEditModal(category)">
           <div class="parent-info">
@@ -53,12 +85,12 @@
             <span class="parent-name">{{ category.name }}</span>
           </div>
           <div class="parent-actions">
-            <button class="sort-btn" @click.stop="moveCategory(category, -1)" :disabled="isFirstCategory(category)">
+            <button v-if="!isSearching" class="sort-btn" @click.stop="moveCategory(category, -1)" :disabled="isFirstCategory(category)">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <polyline points="18 15 12 9 6 15"/>
               </svg>
             </button>
-            <button class="sort-btn" @click.stop="moveCategory(category, 1)" :disabled="isLastCategory(category)">
+            <button v-if="!isSearching" class="sort-btn" @click.stop="moveCategory(category, 1)" :disabled="isLastCategory(category)">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <polyline points="6 9 12 15 18 9"/>
               </svg>
@@ -88,12 +120,12 @@
           >
             <div class="child-icon" v-html="getCategoryIcon(child)"></div>
             <span class="child-name">{{ child.name }}</span>
-            <button class="sort-btn-small" @click.stop="moveChildCategory(category, child, -1)" :disabled="childIndex === 0">
+            <button v-if="!isSearching" class="sort-btn-small" @click.stop="moveChildCategory(category, child, -1)" :disabled="childIndex === 0">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <polyline points="18 15 12 9 6 15"/>
               </svg>
             </button>
-            <button class="sort-btn-small" @click.stop="moveChildCategory(category, child, 1)" :disabled="childIndex === category.children.length - 1">
+            <button v-if="!isSearching" class="sort-btn-small" @click.stop="moveChildCategory(category, child, 1)" :disabled="childIndex === category.children.length - 1">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <polyline points="6 9 12 15 18 9"/>
               </svg>
@@ -124,14 +156,20 @@
       </div>
     </div>
 
-    <!-- 空状态 -->
+    <!-- 空状态：搜索无结果时提示关键字，并给出「另一个类型里有 N 个匹配」的快捷切换 -->
     <div v-if="filteredCategories.length === 0" class="empty-state">
       <div class="empty-icon">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"/>
         </svg>
       </div>
-      <div class="empty-text">暂无分类，点击右上角添加</div>
+      <template v-if="isSearching">
+        <div class="empty-text">「{{ searchKeyword.trim() }}」在{{ currentType === 'expense' ? '支出' : '收入' }}分类中没有找到</div>
+        <button v-if="otherTypeMatch" type="button" class="empty-switch-btn" @click="switchToOtherType">
+          到{{ otherTypeMatch.type === 'income' ? '收入' : '支出' }}分类看看（{{ otherTypeMatch.count }} 个匹配）
+        </button>
+      </template>
+      <div v-else class="empty-text">暂无分类，点击右上角添加</div>
     </div>
 
     <transition name="fade">
@@ -160,48 +198,97 @@ import { useRoute, useRouter } from 'vue-router'
 import request from '../utils/request'
 import { getIconByKey, defaultIcon } from '../utils/icons'
 import { useToast } from '../composables/useToast'
+import { useUiStore } from '../stores/ui'
 
 const route = useRoute()
 const router = useRouter()
 const { showToast } = useToast()
+const ui = useUiStore()
 
 const categories = ref([])
 const currentType = ref('expense')
 
 const goAdd = () => {
-  window.__categoryParentId = null
-  window.__categoryType = currentType.value
-  window.__navLocked = true
-  setTimeout(() => { window.__navLocked = false }, 800)
+  ui.setCategoryFormParams({ parentId: null, type: currentType.value })
+  ui.lockNavigation()
   router.push('/categories/add')
 }
 
 const goAddChild = (parentId) => {
-  window.__categoryParentId = parentId
-  window.__categoryType = currentType.value
-  window.__navLocked = true
-  setTimeout(() => { window.__navLocked = false }, 800)
+  ui.setCategoryFormParams({ parentId, type: currentType.value })
+  ui.lockNavigation()
   router.push('/categories/add')
 }
 
-const filteredCategories = computed(() => {
-  // 获取一级分类并按 sort_order 排序
+const searchKeyword = ref('')
+const searchInputRef = ref(null)
+const isSearching = computed(() => searchKeyword.value.trim().length > 0)
+
+const clearSearch = () => {
+  searchKeyword.value = ''
+  searchInputRef.value?.blur()
+}
+
+const nameMatches = (name, kw) => String(name || '').toLowerCase().includes(kw)
+
+// 指定类型下的完整分类树（一级 + children），未搜索时直接展示它
+const buildGroups = (type) => {
   const parents = categories.value
-    .filter(c => 
-      c.type === currentType.value && (c.parent_id === null || c.parent_id === undefined || c.parent_id === 0)
+    .filter(c =>
+      c.type === type && (c.parent_id === null || c.parent_id === undefined || c.parent_id === 0)
     )
     .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
-  
-  // 为每个一级分类添加 children（也按 sort_order 排序）
+
   return parents.map(parent => ({
     ...parent,
     children: categories.value
-      .filter(c => 
-        c.type === currentType.value && (Number(c.parent_id) === Number(parent.id))
+      .filter(c =>
+        c.type === type && (Number(c.parent_id) === Number(parent.id))
       )
       .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
   }))
+}
+
+const filteredCategories = computed(() => {
+  const groups = buildGroups(currentType.value)
+  const kw = searchKeyword.value.trim().toLowerCase()
+  if (!kw) return groups
+
+  const result = []
+  for (const group of groups) {
+    if (nameMatches(group.name, kw)) {
+      // 一级分类命中：整组保留（包含它的全部子分类），否则只搜「餐饮」看不到下面任何一项
+      result.push(group)
+      continue
+    }
+    const matchedChildren = group.children.filter(child => nameMatches(child.name, kw))
+    if (matchedChildren.length > 0) {
+      result.push({ ...group, children: matchedChildren })
+    }
+  }
+  return result
 })
+
+// 当前类型没有命中时，另一个类型里是否有关键字相关的分类（给一个一键切换的入口）
+const otherTypeMatch = computed(() => {
+  if (!isSearching.value) return null
+  const otherType = currentType.value === 'expense' ? 'income' : 'expense'
+  const kw = searchKeyword.value.trim().toLowerCase()
+  let count = 0
+  for (const group of buildGroups(otherType)) {
+    if (nameMatches(group.name, kw)) {
+      count += 1 + group.children.length
+    } else {
+      count += group.children.filter(child => nameMatches(child.name, kw)).length
+    }
+  }
+  return count > 0 ? { type: otherType, count } : null
+})
+
+const switchToOtherType = () => {
+  if (!otherTypeMatch.value) return
+  currentType.value = otherTypeMatch.value.type
+}
 
 const fetchCategories = async () => {
   try {
@@ -231,7 +318,7 @@ const openEditModal = (category) => {
     return
   }
 
-  window.__editCategoryData = {
+  const editData = {
     id: typeof category.id === 'number' ? category.id : parseInt(category.id),
     name: category.name,
     type: category.type,
@@ -241,6 +328,7 @@ const openEditModal = (category) => {
     color: category.color,
     sort_order: category.sort_order
   }
+  ui.setCategoryFormParams({ editData })
   router.push('/categories/edit')
 }
 
@@ -294,6 +382,11 @@ const isLastCategory = (category) => {
 // 移动一级分类
 // 拖拽排序处理方法
 const handleDragStart = (event, category) => {
+  // 搜索结果是筛选后的子集，此时拖动排序会把真实的 sort_order 改乱，直接禁用
+  if (isSearching.value) {
+    event.preventDefault()
+    return
+  }
   draggingCategory.value = category
   event.dataTransfer.effectAllowed = 'move'
   event.dataTransfer.setData('text/plain', JSON.stringify(category))
@@ -353,7 +446,6 @@ const handleDragEnd = (event) => {
 const moveCategory = async (category, direction) => {
   // 边界条件 1: 防止并发点击
   if (isSorting) {
-    console.log('正在排序中，请稍后再试')
     return
   }
   
@@ -369,7 +461,6 @@ const moveCategory = async (category, direction) => {
     
     const newIndex = currentIndex + direction
     if (newIndex < 0 || newIndex >= parents.length) {
-      console.log('无效的移动方向:', direction)
       return
     }
     
@@ -389,7 +480,6 @@ const moveCategory = async (category, direction) => {
     
     // 边界条件 3: 如果两个值相同，重新计算
     if (currentSortOrder === targetSortOrder) {
-      console.log('排序值冲突，重新计算')
       // 重新分配所有分类的排序值
       await reorderAllCategories(parents, currentType.value)
       return
@@ -448,7 +538,6 @@ const moveCategory = async (category, direction) => {
 // 重新分配所有分类的排序值
 const reorderAllCategories = async (categories, type) => {
   try {
-    console.log('重新分配排序值...')
     for (let i = 0; i < categories.length; i++) {
       const cat = categories[i]
       await request.put(`/categories/${cat.id}`, {
@@ -473,7 +562,6 @@ const reorderAllCategories = async (categories, type) => {
 const moveChildCategory = async (parentCategory, childCategory, direction) => {
   // 边界条件 1: 防止并发点击
   if (isSorting) {
-    console.log('正在排序中，请稍后再试')
     return
   }
   
@@ -489,7 +577,6 @@ const moveChildCategory = async (parentCategory, childCategory, direction) => {
     
     const newIndex = currentIndex + direction
     if (newIndex < 0 || newIndex >= children.length) {
-      console.log('无效的移动方向:', direction)
       return
     }
     
@@ -509,7 +596,6 @@ const moveChildCategory = async (parentCategory, childCategory, direction) => {
     
     // 边界条件 3: 如果两个值相同，重新计算
     if (currentSortOrder === targetSortOrder) {
-      console.log('子分类排序值冲突，重新计算')
       await reorderAllChildCategories(children, parentCategory.id)
       return
     }
@@ -567,7 +653,6 @@ const moveChildCategory = async (parentCategory, childCategory, direction) => {
 // 重新分配所有子分类的排序值
 const reorderAllChildCategories = async (children, parentId) => {
   try {
-    console.log('重新分配子分类排序值...', parentId)
     for (let i = 0; i < children.length; i++) {
       const child = children[i]
       await request.put(`/categories/${child.id}`, {
@@ -616,8 +701,10 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 48px 12px 16px;
-  padding-top: calc(12px + env(safe-area-inset-top, 33px));
+  padding: 8px 10px;
+  padding-top: calc(8px + env(safe-area-inset-top, 33px));
+  min-height: 56px;
+  box-sizing: border-box;
   background-color: var(--bg-secondary);
   border-bottom: 1px solid var(--border-color);
   position: sticky;
@@ -659,16 +746,100 @@ onUnmounted(() => {
   color: var(--text-primary);
 }
 
+/* 类型标签 + 搜索框一起吸顶：滚动长列表时搜索入口始终可见 */
+.cat-sticky {
+  position: sticky;
+  top: calc(57px + env(safe-area-inset-top, 33px));
+  z-index: 19;
+  background-color: var(--bg-secondary);
+}
+
 .type-tabs {
   display: flex;
   background-color: var(--bg-secondary);
   padding: 12px 16px;
   gap: 12px;
   border-bottom: 1px solid var(--border-color);
-  position: sticky;
-  top: calc(65px + env(safe-area-inset-top, 33px));
-  z-index: 19;
 }
+
+.cat-search {
+  padding: 10px 16px;
+  background-color: var(--bg-secondary);
+  border-bottom: 1px solid var(--border-color);
+}
+
+/* 放大镜和输入框放在同一个胶囊里：之前图标在输入框外面，像悬空在背景上 */
+.cat-search-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+  padding: 0 5px 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-tertiary);
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.cat-search-box:focus-within {
+  border-color: var(--primary-color);
+  background-color: var(--bg-primary);
+}
+
+.cat-search-icon {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  color: var(--text-muted);
+}
+
+.cat-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 15px;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.cat-search-input::placeholder { color: var(--text-muted); }
+
+.cat-search-clear {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  background-color: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.cat-search-clear:active { background-color: var(--bg-tertiary); }
+
+.cat-search-clear svg { width: 14px; height: 14px; }
+
+.empty-switch-btn {
+  margin-top: 14px;
+  padding: 10px 18px;
+  border: 1px solid var(--primary-color);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--primary-color);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.category-group.searching { cursor: default; }
 
 .type-tab {
   flex: 1;
@@ -738,6 +909,8 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 12px;
+  min-width: 0;
+  flex: 1;
 }
 
 .parent-icon {
@@ -763,90 +936,68 @@ onUnmounted(() => {
   font-size: 16px;
   font-weight: 600;
   color: var(--text-primary);
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .parent-actions {
   display: flex;
-  gap: 4px;
+  gap: 6px;
+  flex-shrink: 0;
+  margin-left: 8px;
 }
 
+/* 统一成扁平小方块：去掉渐变、描边和投影，只保留图标语义色，视觉更干净 */
 .sort-btn, .edit-btn, .delete-btn {
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 8px;
+  border: none;
+  border-radius: 10px;
   cursor: pointer;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  opacity: 1; /* 始终可见 */
-  border: 1px solid transparent; /* 确保边框可见 */
+  transition: background-color 0.18s ease, opacity 0.18s ease;
+  opacity: 1;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .sort-btn {
-  color: var(--text-muted);
-  background: linear-gradient(135deg, rgba(255,255,255,0.05) 0%, rgba(255,255,255,0.02) 100%);
-  border: 1px solid rgba(255,255,255,0.08);
+  color: var(--text-secondary);
+  background-color: var(--bg-tertiary);
 }
 
-.sort-btn:hover:not(:disabled) {
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.15) 0%, rgba(245, 158, 11, 0.08) 100%);
-  border-color: rgba(245, 158, 11, 0.3);
-  color: var(--primary-color);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 8px rgba(245, 158, 11, 0.2);
-}
+.sort-btn:hover:not(:disabled) { color: var(--primary-color); }
 
 .sort-btn:disabled {
-  opacity: 0.25;
+  opacity: 0.28;
   cursor: not-allowed;
-  background: rgba(255,255,255,0.02);
 }
 
-.sort-btn svg {
+.sort-btn svg, .edit-btn svg, .delete-btn svg {
   width: 18px;
   height: 18px;
-  stroke-width: 2.5;
-  filter: drop-shadow(0 1px 2px rgba(0,0,0,0.2));
+  stroke-width: 2.2;
 }
 
 .edit-btn {
   color: #60a5fa;
-  background: linear-gradient(135deg, rgba(96, 165, 250, 0.1) 0%, rgba(96, 165, 250, 0.05) 100%);
-  border: 1px solid rgba(96, 165, 250, 0.2);
+  background-color: rgba(96, 165, 250, 0.14);
 }
 
-.edit-btn:hover {
-  background: linear-gradient(135deg, rgba(96, 165, 250, 0.2) 0%, rgba(96, 165, 250, 0.1) 100%);
-  border-color: rgba(96, 165, 250, 0.4);
-  color: #93c5fd;
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(96, 165, 250, 0.3);
-}
+.edit-btn:hover { background-color: rgba(96, 165, 250, 0.24); }
 
 .delete-btn {
   color: #f87171;
-  background: linear-gradient(135deg, rgba(248, 113, 113, 0.1) 0%, rgba(248, 113, 113, 0.05) 100%);
-  border: 1px solid rgba(248, 113, 113, 0.2);
+  background-color: rgba(248, 113, 113, 0.14);
 }
 
-.delete-btn:hover {
-  background: linear-gradient(135deg, rgba(248, 113, 113, 0.2) 0%, rgba(248, 113, 113, 0.1) 100%);
-  border-color: rgba(248, 113, 113, 0.4);
-  color: #fca5a5;
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(248, 113, 113, 0.3);
-}
-
-.edit-btn svg, .delete-btn svg {
-  width: 18px;
-  height: 18px;
-  stroke-width: 2.5;
-  filter: drop-shadow(0 1px 2px rgba(0,0,0,0.2));
-}
+.delete-btn:hover { background-color: rgba(248, 113, 113, 0.24); }
 
 .category-children {
-  padding: 12px;
+  padding: 8px 10px 12px;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -856,10 +1007,10 @@ onUnmounted(() => {
 .child-item {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
+  gap: 6px;
+  padding: 7px 10px 7px 12px;
   background-color: var(--bg-tertiary);
-  border-radius: 20px;
+  border-radius: 18px;
   font-size: 13px;
   color: var(--text-secondary);
   cursor: pointer;
@@ -894,79 +1045,50 @@ onUnmounted(() => {
 }
 
 .sort-btn-small, .edit-btn-small, .delete-btn-small {
-  width: 24px;
-  height: 24px;
+  width: 30px;
+  height: 30px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 6px;
+  border: none;
+  border-radius: 8px;
   cursor: pointer;
-  opacity: 1; /* 始终可见 */
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  border: 1px solid transparent;
+  opacity: 1;
+  transition: background-color 0.18s ease, opacity 0.18s ease;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .sort-btn-small {
-  color: var(--text-muted);
-  background: linear-gradient(135deg, rgba(255,255,255,0.05) 0%, rgba(255,255,255,0.02) 100%);
-  border: 1px solid rgba(255,255,255,0.08);
+  color: var(--text-secondary);
+  background-color: var(--bg-secondary);
 }
 
-.sort-btn-small:hover:not(:disabled) {
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.15) 0%, rgba(245, 158, 11, 0.08) 100%);
-  border-color: rgba(245, 158, 11, 0.3);
-  color: var(--primary-color);
-  transform: translateY(-1px);
-  box-shadow: 0 3px 6px rgba(245, 158, 11, 0.2);
-}
+.sort-btn-small:hover:not(:disabled) { color: var(--primary-color); }
 
 .sort-btn-small:disabled {
-  opacity: 0.25;
+  opacity: 0.28;
   cursor: not-allowed;
-  background: rgba(255,255,255,0.02);
 }
 
-.sort-btn-small svg {
-  width: 14px;
-  height: 14px;
-  stroke-width: 2.5;
-  filter: drop-shadow(0 1px 2px rgba(0,0,0,0.2));
+.sort-btn-small svg, .edit-btn-small svg, .delete-btn-small svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 2.2;
 }
 
 .edit-btn-small {
   color: #60a5fa;
-  background: linear-gradient(135deg, rgba(96, 165, 250, 0.1) 0%, rgba(96, 165, 250, 0.05) 100%);
-  border: 1px solid rgba(96, 165, 250, 0.2);
+  background-color: rgba(96, 165, 250, 0.14);
 }
 
-.edit-btn-small:hover {
-  background: linear-gradient(135deg, rgba(96, 165, 250, 0.2) 0%, rgba(96, 165, 250, 0.1) 100%);
-  border-color: rgba(96, 165, 250, 0.4);
-  color: #93c5fd;
-  transform: translateY(-1px);
-  box-shadow: 0 3px 6px rgba(96, 165, 250, 0.3);
-}
+.edit-btn-small:hover { background-color: rgba(96, 165, 250, 0.24); }
 
 .delete-btn-small {
   color: #f87171;
-  background: linear-gradient(135deg, rgba(248, 113, 113, 0.1) 0%, rgba(248, 113, 113, 0.05) 100%);
-  border: 1px solid rgba(248, 113, 113, 0.2);
+  background-color: rgba(248, 113, 113, 0.14);
 }
 
-.delete-btn-small:hover {
-  background: linear-gradient(135deg, rgba(248, 113, 113, 0.2) 0%, rgba(248, 113, 113, 0.1) 100%);
-  border-color: rgba(248, 113, 113, 0.4);
-  color: #fca5a5;
-  transform: translateY(-1px);
-  box-shadow: 0 3px 6px rgba(248, 113, 113, 0.3);
-}
-
-.edit-btn-small svg, .delete-btn-small svg {
-  width: 14px;
-  height: 14px;
-  stroke-width: 2.5;
-  filter: drop-shadow(0 1px 2px rgba(0,0,0,0.2));
-}
+.delete-btn-small:hover { background-color: rgba(248, 113, 113, 0.24); }
 
 .add-child-btn {
   display: flex;
@@ -1290,7 +1412,7 @@ onUnmounted(() => {
   right: -8px;
   width: 24px;
   height: 24px;
-  background-color: var(--expense-color);
+  background-color: var(--danger-color);
   border: none;
   border-radius: 50%;
   display: flex;
@@ -1436,7 +1558,7 @@ onUnmounted(() => {
 }
 
 .preview-actions .remove-icon:hover {
-  background-color: var(--expense-color);
+  background-color: var(--danger-color);
 }
 
 .preview-actions .remove-icon svg {
@@ -1843,7 +1965,7 @@ onUnmounted(() => {
 }
 
 .btn-danger {
-  background-color: var(--expense-color);
+  background-color: var(--danger-color);
   color: white;
 }
 
@@ -2057,5 +2179,12 @@ onUnmounted(() => {
 .option-item.active {
   background-color: var(--primary-color, #f59e0b);
   color: white;
+}
+
+/* 窄屏：4 个操作按钮稍微收一点，保证分类名一行放下不换行 */
+@media (max-width: 360px) {
+  .category-parent { padding: 14px 12px; }
+  .parent-actions { gap: 4px; margin-left: 6px; }
+  .sort-btn, .edit-btn, .delete-btn { width: 32px; height: 32px; border-radius: 9px; }
 }
 </style>

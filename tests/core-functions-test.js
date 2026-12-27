@@ -16,8 +16,10 @@
  * node tests/core-functions-test.js
  */
 
-import { testDatabaseService as localDatabaseService } from '../src/utils/testDatabase.js'
-import { testRequest as request } from '../src/utils/testRequest.js'
+// 必须放在最前：Node 下垫好内存 localStorage/window，下面的模块才能用真实数据库
+import './env.js'
+import { localDatabaseService } from '../src/utils/localDatabase.js'
+import { request } from '../src/utils/request.js'
 
 // ============================================
 // 测试工具类
@@ -81,11 +83,8 @@ const test = new TestRunner()
 // ============================================
 
 async function clearDatabase() {
-  await localDatabaseService.execute('DELETE FROM transactions')
-  await localDatabaseService.execute('DELETE FROM budgets')
-  await localDatabaseService.execute('DELETE FROM settings')
-  await localDatabaseService.execute('UPDATE accounts SET balance = 0')
-  await localDatabaseService.execute('DELETE FROM categories WHERE name LIKE "测试%" OR name LIKE "临时%"')
+  // 真库的 clear() 会把分类/账户/流水全部清空并存盘；随后 initDefaultData() 重新播种默认数据
+  await localDatabaseService.clear()
 }
 
 async function resetDatabase() {
@@ -124,7 +123,8 @@ async function createTestAccount(data) {
   const defaultData = {
     name: '测试账户',
     type: 'cash',
-    initial_balance: 0,
+    // 账户余额字段叫 balance（早期版本叫 initial_balance，POST /accounts 不认这个字段）
+    balance: 0,
     icon: 'test'
   }
   
@@ -151,7 +151,7 @@ async function runTests() {
   console.log('📦 第一部分：数据库基础测试\n')
   
   await test.run('数据库应该成功初始化', async () => {
-    if (!localDatabaseService.db) {
+    if (!localDatabaseService.initialized) {
       throw new Error('数据库未初始化')
     }
   })
@@ -300,7 +300,7 @@ async function runTests() {
     const account = await createTestAccount({
       name: '储蓄账户测试',
       type: 'bank',
-      initial_balance: 1000
+      balance: 1000
     })
     if (!account.id || account.name !== '储蓄账户测试') {
       throw new Error('添加储蓄账户失败')
@@ -435,68 +435,84 @@ async function runTests() {
   // ========== 数据完整性测试 ==========
   console.log('\n🔒 第六部分：数据完整性测试\n')
 
-  await test.run('添加交易后账户余额应该正确更新', async () => {
+  // 说明：当前设计里账户余额是用户在账户页手动维护的值，记流水不会自动加减余额
+  // （账户页的「待还」是另外按信用卡流水算出来的）。这几条用例把这个约定固化下来，
+  // 一旦有人改成自动同步余额，这里会立刻变红。
+  await test.run('记支出不会自动改动账户余额，且流水已写入', async () => {
     const account = await createTestAccount({
       name: '余额测试账户',
       type: 'cash',
-      initial_balance: 1000
+      balance: 1000
     })
-    
-    await createTestTransaction({
+
+    const transaction = await createTestTransaction({
       account_id: account.id,
       type: 'expense',
       amount: 200
     })
-    
+    if (!transaction.id) {
+      throw new Error('流水未写入')
+    }
+
     const accounts = await request.get('/accounts')
     const updatedAccount = accounts.find(a => a.id === account.id)
-    
-    if (updatedAccount.balance !== 800) {
-      throw new Error(`余额更新错误，期望 800，实际 ${updatedAccount.balance}`)
+    if (updatedAccount.balance !== 1000) {
+      throw new Error(`余额被意外改动，期望 1000，实际 ${updatedAccount.balance}`)
+    }
+
+    const list = await request.get('/transactions')
+    if (!list.transactions.some(t => t.id === transaction.id)) {
+      throw new Error('流水未出现在流水列表里')
     }
   })
 
-  await test.run('添加收入后账户余额应该正确更新', async () => {
+  await test.run('记收入不会自动改动账户余额', async () => {
     const account = await createTestAccount({
       name: '收入测试账户',
       type: 'cash',
-      initial_balance: 500
+      balance: 500
     })
-    
-    await createTestTransaction({
+
+    const transaction = await createTestTransaction({
       account_id: account.id,
       type: 'income',
       amount: 300
     })
-    
+    if (!transaction.id) {
+      throw new Error('流水未写入')
+    }
+
     const accounts = await request.get('/accounts')
     const updatedAccount = accounts.find(a => a.id === account.id)
-    
-    if (updatedAccount.balance !== 800) {
-      throw new Error(`余额更新错误，期望 800，实际 ${updatedAccount.balance}`)
+    if (updatedAccount.balance !== 500) {
+      throw new Error(`余额被意外改动，期望 500，实际 ${updatedAccount.balance}`)
     }
   })
 
-  await test.run('删除交易后账户余额应该恢复', async () => {
+  await test.run('删除流水后余额不变，且流水确实被移除', async () => {
     const account = await createTestAccount({
       name: '删除测试账户',
       type: 'cash',
-      initial_balance: 1000
+      balance: 1000
     })
-    
+
     const transaction = await createTestTransaction({
       account_id: account.id,
       type: 'expense',
       amount: 100
     })
-    
-    await request.delete('/transactions:delete', transaction.id)
-    
+
+    await request.delete('/transactions/' + transaction.id)
+
     const accounts = await request.get('/accounts')
     const updatedAccount = accounts.find(a => a.id === account.id)
-    
     if (updatedAccount.balance !== 1000) {
-      throw new Error(`余额恢复错误，期望 1000，实际 ${updatedAccount.balance}`)
+      throw new Error(`余额被意外改动，期望 1000，实际 ${updatedAccount.balance}`)
+    }
+
+    const list = await request.get('/transactions')
+    if (list.transactions.some(t => t.id === transaction.id)) {
+      throw new Error('流水删除失败，仍能在列表里查到')
     }
   })
 

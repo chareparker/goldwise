@@ -13,11 +13,14 @@ android {
         applicationId "com.goldwise.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 6
-        versionName "1.5"
+        versionCode 11
+        versionName "2.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         ndk {
-            abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'
+            // 只保留 64 位 ARM：覆盖 2016 年之后的所有真机。
+            // 语音识别依赖的 sherpa-onnx 原生库（.so）每种 CPU 架构各一份，
+            // 四份全打包会让 APK 多出约 103MB（x86/x86_64 真机根本用不到）。
+            abiFilters 'arm64-v8a'
         }
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

@@ -59,10 +59,8 @@ const hourRef = ref(null)
 const minuteRef = ref(null)
 
 const ITEM_HEIGHT = 44
-const VISIBLE_ITEMS = 5
-const BODY_HEIGHT = VISIBLE_ITEMS * ITEM_HEIGHT
-const PAD = (BODY_HEIGHT - ITEM_HEIGHT) / 2
-
+// 滚轮容器高度 220px（5 项 × 44px）和居中内边距 88px 在 <style> 里直接写死，
+// 原先对应的 VISIBLE_ITEMS / BODY_HEIGHT / PAD 三个常量在 JS 里没人用，已删除
 const now = new Date()
 const currentYear = ref(now.getFullYear())
 const currentMonth = ref(now.getMonth() + 1)

@@ -24,14 +24,32 @@ public class MainActivity extends BridgeActivity {
     private String lastInsetMetrics = "";
     private String lastViewportMetrics = "";
     private boolean keyboardVisible = false;
+    // 调试日志开关：仅 debug 包输出。release 包连字符串拼接都跳过，避免无谓开销
+    private boolean debugLogs = false;
+
+    private void logd(String msg) {
+        if (debugLogs) Log.d(TAG, msg);
+    }
+
+    /**
+     * 布局/视口指标采集仅用于调试。release 包直接返回，避免每次布局变化、
+     * 以及每 1.2s 轮询都跨 JS 桥读取十几个 DOM 矩形（会触发样式/布局重算）
+     */
+    private void logLayoutMetricsIfDebug(WebView wv) {
+        if (!debugLogs) return;
+        logNativeLayoutMetrics(wv);
+        logViewportMetrics(wv);
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         // 必须在 super.onCreate() 之前注册：BridgeActivity 会在 super.onCreate() 中
         // 创建 Bridge，晚于此时注册的插件不会被加载（会报 "plugin is not implemented"）
         registerPlugin(VoiceRecognitionPlugin.class);
+        registerPlugin(AllFilesAccessPlugin.class);
         super.onCreate(savedInstanceState);
-        Log.d(TAG, "onCreate SDK=" + Build.VERSION.SDK_INT + " model=" + Build.MODEL);
+        debugLogs = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        logd("onCreate SDK=" + Build.VERSION.SDK_INT + " model=" + Build.MODEL);
 
         setIconsDark(false);
         disableFitsSystemWindows();
@@ -43,7 +61,7 @@ public class MainActivity extends BridgeActivity {
             w.setStatusBarColor(0xFF0F172A);
             // 导航栏设为透明，让 WebView 内容延伸到导航栏下方，由 CSS env(safe-area-inset-bottom) 处理间距
             w.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
-            Log.d(TAG, "StatusBarColor set to 0F172A, NavigationBar transparent");
+            logd("StatusBarColor set to 0F172A, NavigationBar transparent");
         }
 
         int dp = getResources().getConfiguration().smallestScreenWidthDp;
@@ -70,7 +88,7 @@ public class MainActivity extends BridgeActivity {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
                 () -> {
-                    Log.d(TAG, "OnBackInvoked fired kb=" + keyboardVisible);
+                    logd("OnBackInvoked fired kb=" + keyboardVisible);
                     if (keyboardVisible) {
                         hideKeyboard();
                     }
@@ -96,7 +114,7 @@ public class MainActivity extends BridgeActivity {
             boolean visible = diff > Math.round(150 * density);
             if (visible != keyboardVisible) {
                 keyboardVisible = visible;
-                Log.d(TAG, "keyboard " + (visible ? "SHOW" : "HIDE") + " diff=" + diff);
+                logd("keyboard " + (visible ? "SHOW" : "HIDE") + " diff=" + diff);
             }
         });
     }
@@ -113,9 +131,9 @@ public class MainActivity extends BridgeActivity {
             public void handleOnBackPressed() {
                 if (keyboardVisible) {
                     hideKeyboard();
-                    Log.d(TAG, "back: keyboard open, hide then pass");
+                    logd("back: keyboard open, hide then pass");
                 } else {
-                    Log.d(TAG, "back passed to capacitor");
+                    logd("back passed to capacitor");
                 }
                 setEnabled(false);
                 getOnBackPressedDispatcher().onBackPressed();
@@ -136,7 +154,7 @@ public class MainActivity extends BridgeActivity {
         View root = findViewById(android.R.id.content);
         if (root instanceof ViewGroup) {
             setFitsRecursive((ViewGroup) root, false);
-            Log.d(TAG, "fitsSystemWindows disabled on content view tree");
+            logd("fitsSystemWindows disabled on content view tree");
         }
     }
 
@@ -160,10 +178,10 @@ public class MainActivity extends BridgeActivity {
                 try { wv = getBridge().getWebView(); } catch (Exception ignored) {}
                 if (wv != null) {
                     final WebView webView = wv;
-                    Log.d(TAG, "WebView at " + attempt);
+                    logd("WebView at " + attempt);
                     webView.setOnKeyListener((v, keyCode, event) -> {
                         if (keyCode == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_UP) {
-                            Log.d(TAG, "WebView KEYCODE_BACK intercepted");
+                            logd("WebView KEYCODE_BACK intercepted");
                             return true;
                         }
                         return false;
@@ -172,15 +190,13 @@ public class MainActivity extends BridgeActivity {
                         @Override
                         public void onGlobalLayout() {
                             injectNavBarHeight(webView);
-                            logNativeLayoutMetrics(webView);
-                            logViewportMetrics(webView);
+                            logLayoutMetricsIfDebug(webView);
                         }
                     });
                     // 立即注入一次，避免等待首次 layout
                     webView.post(() -> {
                         injectNavBarHeight(webView);
-                        logNativeLayoutMetrics(webView);
-                        logViewportMetrics(webView);
+                        logLayoutMetricsIfDebug(webView);
                     });
                     pollLoop(webView);
                 } else if (attempt < 60) {
@@ -203,12 +219,11 @@ public class MainActivity extends BridgeActivity {
                                 lastTheme = t;
                                 boolean isDark = "dark".equals(t);
                                 setIconsDark(!isDark);
-                                Log.d(TAG, "theme->" + t + " darkIcons=" + !isDark);
+                                logd("theme->" + t + " darkIcons=" + !isDark);
                             }
                         }
                     );
-                    logNativeLayoutMetrics(wv);
-                    logViewportMetrics(wv);
+                    logLayoutMetricsIfDebug(wv);
                 } catch (Exception ignored) {}
                 h.postDelayed(this, 1200);
             }
@@ -254,7 +269,7 @@ public class MainActivity extends BridgeActivity {
             }
         }
 
-        Log.d(TAG, "icons darkIcons=" + darkIcons + " color=" + Integer.toHexString(barColor) + " vis=" + Integer.toHexString(decor.getSystemUiVisibility()));
+        logd("icons darkIcons=" + darkIcons + " color=" + Integer.toHexString(barColor) + " vis=" + Integer.toHexString(decor.getSystemUiVisibility()));
     }
 
     /**
@@ -273,7 +288,7 @@ public class MainActivity extends BridgeActivity {
             if (insets != null) {
                 int rawPx = insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom;
                 cssPx = Math.round(rawPx / density);
-                Log.d(TAG, "navBarHeight(API30+): raw=" + rawPx + "px density=" + density + " css=" + cssPx + "px");
+                logd("navBarHeight(API30+): raw=" + rawPx + "px density=" + density + " css=" + cssPx + "px");
             }
         } else if (Build.VERSION.SDK_INT >= 23) {
             // API 23-29: 从系统资源读取导航栏高度
@@ -281,7 +296,7 @@ public class MainActivity extends BridgeActivity {
             if (resourceId > 0) {
                 int rawPx = getResources().getDimensionPixelSize(resourceId);
                 cssPx = Math.round(rawPx / density);
-                Log.d(TAG, "navBarHeight(API23-29): raw=" + rawPx + "px density=" + density + " css=" + cssPx + "px");
+                logd("navBarHeight(API23-29): raw=" + rawPx + "px density=" + density + " css=" + cssPx + "px");
             }
         }
 
@@ -289,9 +304,9 @@ public class MainActivity extends BridgeActivity {
         if (cssPx > 0) {
             String js = "document.documentElement.style.setProperty('--nav-bar-height','" + cssPx + "px')";
             wv.evaluateJavascript(js, null);
-            Log.d(TAG, "navBarHeight injected: " + cssPx + "px");
+            logd("navBarHeight injected: " + cssPx + "px");
         } else {
-            Log.d(TAG, "navBarHeight: no navigation bar detected, keeping CSS fallback");
+            logd("navBarHeight: no navigation bar detected, keeping CSS fallback");
         }
     }
 
@@ -324,10 +339,10 @@ public class MainActivity extends BridgeActivity {
 
             if (!metrics.equals(lastInsetMetrics)) {
                 lastInsetMetrics = metrics;
-                Log.d(TAG, metrics);
+                logd(metrics);
             }
         } catch (Exception e) {
-            Log.d(TAG, "native-metrics error=" + e.getMessage());
+            logd("native-metrics error=" + e.getMessage());
         }
     }
 
@@ -382,12 +397,12 @@ public class MainActivity extends BridgeActivity {
                     String metrics = "viewport-metrics " + value;
                     if (!metrics.equals(lastViewportMetrics)) {
                         lastViewportMetrics = metrics;
-                        Log.d(TAG, metrics);
+                        logd(metrics);
                     }
                 }
             );
         } catch (Exception e) {
-            Log.d(TAG, "viewport-metrics error=" + e.getMessage());
+            logd("viewport-metrics error=" + e.getMessage());
         }
     }
 }

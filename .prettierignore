@@ -1,0 +1,11 @@
+node_modules
+dist
+android
+tests
+docs
+public
+package-lock.json
+*.md
+*.png
+*.svg
+*.ico

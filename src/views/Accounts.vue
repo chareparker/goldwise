@@ -2,9 +2,18 @@
   <div class="accounts-page">
     <!-- 头部 -->
     <div class="page-header">
-      <button type="button" class="back-btn" @pointerdown.prevent.stop="$router.back()">←</button>
+      <button type="button" class="back-btn" aria-label="返回" @pointerdown.prevent.stop="$router.back()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M15 18L9 12L15 6"/>
+        </svg>
+      </button>
       <span class="page-title">账户管理</span>
-      <button type="button" class="add-btn" @pointerdown.stop="goAdd">+</button>
+      <button type="button" class="add-btn" aria-label="添加账户" @pointerdown.stop="goAdd">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <line x1="12" y1="5" x2="12" y2="19"/>
+          <line x1="5" y1="12" x2="19" y2="12"/>
+        </svg>
+      </button>
     </div>
 
     <!-- 总负债 -->
@@ -43,8 +52,12 @@
         </div>
         <!-- 排序按钮 -->
         <div class="account-sort" @click.stop>
-          <button class="sort-btn" @click.stop="moveAccount(index, -1)" :disabled="index === 0">↑</button>
-          <button class="sort-btn" @click.stop="moveAccount(index, 1)" :disabled="index === sortedAccounts.length - 1">↓</button>
+          <button class="sort-btn" aria-label="上移" @click.stop="moveAccount(index, -1)" :disabled="index === 0">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>
+          </button>
+          <button class="sort-btn" aria-label="下移" @click.stop="moveAccount(index, 1)" :disabled="index === sortedAccounts.length - 1">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
         </div>
       </div>
     </div>
@@ -64,15 +77,16 @@ import { useRouter } from 'vue-router'
 import request from '../utils/request'
 import { getIconByKey, defaultIcon } from '../utils/icons'
 import { useToast } from '../composables/useToast'
+import { useUiStore } from '../stores/ui'
 
 const router = useRouter()
 const { showToast } = useToast()
+const ui = useUiStore()
 
 const accounts = ref([])
 
 const goAdd = () => {
-  window.__navLocked = true
-  setTimeout(() => { window.__navLocked = false }, 800)
+  ui.lockNavigation()
   router.push('/accounts/add')
 }
 
@@ -168,7 +182,7 @@ const getAccountIcon = (account) => {
 }
 
 const editAccount = async (account) => {
-  window.__editAccountData = {
+  ui.setAccountFormParams({
     id: account.id,
     name: account.name,
     type: account.type,
@@ -177,7 +191,7 @@ const editAccount = async (account) => {
     custom_icon: account.custom_icon || '',
     billing_cycle_start: account.billing_cycle_start || 1,
     sort_order: account.sort_order
-  }
+  })
   router.push('/accounts/edit')
 }
 
@@ -269,7 +283,9 @@ const getAccountTypeName = (type) => {
     cash: '现金',
     bank: '银行卡',
     credit: '信用卡',
-    ewallet: '电子钱包'
+    ewallet: '电子钱包',
+    digital: '电子钱包',
+    loan: '借贷'
   }
   return types[type] || type
 }
@@ -298,9 +314,10 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px;
-  padding-right: 48px;
-  padding-top: calc(16px + env(safe-area-inset-top, 33px));
+  padding: 8px 10px;
+  padding-top: calc(8px + env(safe-area-inset-top, 33px));
+  min-height: 56px;
+  box-sizing: border-box;
   border-bottom: 1px solid var(--border-color);
   background-color: var(--bg-secondary);
   position: sticky;
@@ -309,20 +326,26 @@ onUnmounted(() => {
 }
 
 .back-btn, .add-btn {
-  width: 48px;
-  height: 48px;
+  width: 40px;
+  height: 40px;
   border: none;
   background: transparent;
   color: var(--text-primary);
-  font-size: 24px;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 50%;
+  border-radius: 8px;
   touch-action: manipulation;
   transition: background-color 0.15s cubic-bezier(0.4, 0, 0.2, 1);
 }
+
+.back-btn svg, .add-btn svg {
+  width: 24px;
+  height: 24px;
+}
+
+.add-btn { color: var(--primary-color); }
 
 .back-btn:hover, .add-btn:hover {
   background-color: var(--bg-tertiary);
@@ -334,8 +357,8 @@ onUnmounted(() => {
 }
 
 .page-title {
-  font-size: 22px;
-  font-weight: 400;
+  font-size: 18px;
+  font-weight: 600;
   color: var(--text-primary);
 }
 
@@ -493,23 +516,27 @@ onUnmounted(() => {
 .account-sort {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 
 .sort-btn {
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   border: none;
   background-color: var(--bg-tertiary);
-  color: var(--primary-color);
+  color: var(--text-secondary);
   cursor: pointer;
-  border-radius: 50%;
-  font-size: 18px;
+  border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: background-color 0.15s ease, opacity 0.15s ease;
   -webkit-tap-highlight-color: transparent;
+}
+
+.sort-btn svg {
+  width: 18px;
+  height: 18px;
 }
 
 .sort-btn:hover:not(:disabled) {

@@ -1,7 +1,24 @@
 /**
- * 本地数据库服务 - Web版本
- * 使用 localStorage 存储数据
+ * 本地数据库服务
+ *
+ * 落盘位置见 utils/dbStorage.js：主存储是 IndexedDB（localStorage 的 5MB 是硬上限，
+ * 撞上之后应用会直接拒绝写入），IndexedDB 不可用时回退 localStorage。
  */
+
+import { readRaw, writeRaw, removeRaw, didMigrate } from './dbStorage.js'
+
+/**
+ * 不认识的 SQL：不静默返回空，直接报错并带上原文，方便定位
+ *
+ * query()/execute() 是靠正则匹配 SQL 字符串来分派的。以前兜底是「返回空结果」，
+ * 一个写法略有差异的 SELECT 就会让界面显示"没有数据"，而没有任何报错——
+ * 用户会以为账目丢了。宁可吵，不要哑。
+ */
+function unsupportedSql(method, sql) {
+    return new Error(
+        `[LocalDB] ${method}() 不支持的 SQL：${String(sql).replace(/\s+/g, ' ').trim().slice(0, 200)}`
+    );
+}
 
 class LocalDatabaseService {
     constructor() {
@@ -16,7 +33,7 @@ class LocalDatabaseService {
         this._maxTxId = 0;
         this._maxCatId = 0;
         this._maxAccId = 0;
-        this._schemaVersion = 2;
+        this._schemaVersion = 4;
         this._writeLock = Promise.resolve();
         this._batchSnapshot = null;
     }
@@ -26,8 +43,21 @@ class LocalDatabaseService {
             return;
         }
 
+        let stored = null;
         try {
-            const stored = localStorage.getItem('goldwise_data');
+            stored = await readRaw();
+            let fromMirror = false;
+
+            if (!stored) {
+                // 库为空：可能是首次安装，也可能是 WebView 的数据被系统回收了。
+                // 原生端如果留有镜像，先拉回来 —— 总比直接给用户一份默认数据强。
+                const mirrored = await this._loadMirrorData();
+                if (mirrored) {
+                    stored = JSON.stringify(mirrored);
+                    fromMirror = true;
+                }
+            }
+
             if (stored) {
                 this.data = JSON.parse(stored);
                 
@@ -52,42 +82,155 @@ class LocalDatabaseService {
                     });
 
                     // v2：一级分类只做分组，流水一律挂在二级分类上
-                    const moved = this._demoteTopLevelTransactions();
-                    if (moved > 0) {
-                        console.log('迁移完成：' + moved + ' 条原来挂在一级分类上的流水已归入同名二级分类');
-                    }
+                    this._demoteTopLevelTransactions();
+
+                    // v3：合并「公共交通」下重复的两个子分类（公交地铁 + 同名的公共交通），流水一条不丢
+                    this._mergeDuplicateTransitCategories();
+
+                    // v4：把「烟酒茶」并入内置的「饮料」，再给用户手动新增的分类换上新的 2D 扁平图标
+                    this._mergeSmokeTeaIntoDrink();
+                    this._applyCustomCategoryIcons();
 
                     this.data._schemaVersion = this._schemaVersion;
                 }
 
                 this._recalcMaxIds();
 
-                if (needMigration) {
+                if (needMigration || fromMirror || didMigrate()) {
                     await this._saveInternal();
+                }
+
+                if (fromMirror) {
+                    localStorage.setItem('goldwise_mirror_restored_at', String(Date.now()));
+                    console.warn('[LocalDB] 库为空，已从本地镜像恢复整库数据');
                 }
             } else {
                 await this.initDefaultData();
                 this._recalcMaxIds();
             }
+            this._pruneCorruptBackups();
             this.initialized = true;
         } catch (error) {
-            console.error('数据库初始化失败:', error);
-            const backupKey = 'goldwise_data_backup_' + Date.now();
-            try {
-              const corrupted = localStorage.getItem('goldwise_data');
-              if (corrupted) {
-                localStorage.setItem(backupKey, corrupted);
-                console.log('已备份损坏数据到: ' + backupKey + ' (大小: ' + (corrupted.length / 1024).toFixed(1) + 'KB)');
-              }
-            } catch (backupErr) {
-              console.error('备份损坏数据失败:', backupErr);
+            // 只有"真的解析不出来"才算数据损坏。
+            // 原来的 catch 把迁移阶段的保存失败（配额满、IO 异常）也当成损坏处理，
+            // 会把还能用的数据直接换成默认数据 —— 而那恰恰是最不该清数据的场景。
+            if (!(error instanceof SyntaxError)) {
+                throw error;
             }
-            localStorage.removeItem('goldwise_data');
+            await this._recoverFromCorruptData(stored);
+        }
+    }
+
+    /**
+     * 库数据解析失败后的兜底：尽力留一份原始内容，再重置为默认数据。
+     *
+     * 最关键的一点：**只有真的存下来了一份，才允许删掉原来的数据**。
+     * 原实现里备份那一步失败（配额满时就会）只记一条 console.error，
+     * 紧接着仍然无条件 removeItem，把唯一副本删掉，数据彻底不可恢复。
+     *
+     * @param {string|null} raw 刚读到的那份解析不出来的原始内容
+     * @returns {Promise<void>}
+     */
+    async _recoverFromCorruptData(raw) {
+        if (!raw) {
             await this.initDefaultData();
             this._recalcMaxIds();
             this.initialized = true;
-            console.log('已使用默认数据恢复，原数据备份在: ' + backupKey);
+            return;
         }
+
+        let savedTo = null;
+
+        // 优先存到原生文件系统：不占存储配额。
+        // 损坏往往正赶上配额满，再往 localStorage 里塞一份大概率失败。
+        try {
+            const { backupService } = await import('./backup.js');
+            const savedFile = await backupService.saveRawSnapshot(raw, 'corrupted');
+            if (savedFile) {
+                savedTo = '应用私有目录 GoldWise/' + savedFile;
+            }
+        } catch (e) {
+            // 浏览器里没有可用的 Filesystem，走下面的 localStorage 分支
+        }
+
+        if (!savedTo) {
+            try {
+                localStorage.setItem('goldwise_data_backup_' + Date.now(), raw);
+                savedTo = 'localStorage（goldwise_data_backup_*）';
+            } catch (e) {
+                console.error('[LocalDB] 损坏数据备份失败:', e);
+            }
+        }
+
+        if (!savedTo) {
+            // 一份都存不下来：宁可让启动失败，也不能把原始数据覆盖掉。
+            // 数据还在存储里（IndexedDB 或 localStorage），可人工取回。
+            throw new Error(
+                '数据无法解析，且无处备份，已保留原始数据未做覆盖。' +
+                '请先不要清空应用数据，从存储里取回后再重试。'
+            );
+        }
+
+        console.error('[LocalDB] 原始数据已留存于：' + savedTo);
+
+        // 有镜像就先用镜像，而不是把用户的数据直接换成一份默认数据
+        const mirrored = await this._loadMirrorData();
+        await removeRaw();
+
+        if (mirrored) {
+            this.data = mirrored;
+            localStorage.setItem('goldwise_mirror_restored_at', String(Date.now()));
+            console.warn('[LocalDB] 主数据解析失败，已从本地镜像恢复整库数据');
+            await this._saveInternal();
+        } else {
+            await this.initDefaultData();
+        }
+        this._recalcMaxIds();
+        this._pruneCorruptBackups();
+        this.initialized = true;
+    }
+
+    /**
+     * 读原生端的整库镜像。只在库为空或解析失败时才看它。
+     *
+     * 拿到的东西必须"看着像库数据"才认，免得一份半截文件把可用的数据顶掉。
+     *
+     * @returns {Promise<object|null>}
+     */
+    async _loadMirrorData() {
+        try {
+            const { backupService } = await import('./backup.js');
+            const mirrored = await backupService.loadMirror();
+            if (!mirrored || typeof mirrored !== 'object') return null;
+            const looksLikeDb = ['categories', 'accounts', 'transactions']
+                .some((key) => Array.isArray(mirrored[key]));
+            return looksLikeDb ? mirrored : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    /**
+     * 损坏备份每份约等于整库大小，攒多了会持续挤占 localStorage 配额，
+     * 反而让后续写入更容易失败（正反馈）。只留最新一份。
+     */
+    _pruneCorruptBackups(keep = 1) {
+        const found = [];
+        for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            const matched = key && key.match(/^goldwise_data_backup_(?:reload_)?(\d+)$/);
+            if (matched) {
+                found.push({ key, ts: Number(matched[1]) });
+            }
+        }
+        if (found.length <= keep) return;
+
+        found.sort((a, b) => b.ts - a.ts);
+        found.slice(keep).forEach(item => {
+            try {
+                localStorage.removeItem(item.key);
+            } catch (e) { /* 清理失败不影响启动 */ }
+        });
     }
 
     async initDefaultData() {
@@ -193,8 +336,11 @@ class LocalDatabaseService {
             if (!c.custom_icon) c.custom_icon = '';
         });
 
+        // 默认数据是硬编码 id 的，必须重算自增游标，否则紧接着新增的分类/账户
+        // 会拿到 1、2、3… 与默认数据撞 id（调用方如 clear() 会把游标清零）
+        this._recalcMaxIds();
+
         await this._saveInternal();
-        console.log('默认数据初始化完成（Web 模式）');
     }
 
     /**
@@ -214,13 +360,9 @@ class LocalDatabaseService {
             try {
                 // 解析 SQL 中的 WHERE 条件（使用 [\s\S] 匹配包括换行符的所有字符）
                 const whereMatch = sql.match(/WHERE\s+([\s\S]+?)(?:GROUP|ORDER|$)/i);
-                console.log('=== 分类统计查询开始 ===');
-                console.log('WHERE 子句:', whereMatch ? whereMatch[1] : '无');
-                console.log('params:', params);
                 
                 // 解析 type 参数
                 const filterType = params && params.length > 0 ? params[params.length - 1] : null;
-                console.log('filterType:', filterType);
                 
                 // 解析时间筛选条件
                 let timeFilter = null;
@@ -234,11 +376,9 @@ class LocalDatabaseService {
                             const yearMonthParam = params.find(p => typeof p === 'string' && p.includes('-') && p.length === 7);
                             if (yearMonthParam) {
                                 timeFilter = { type: 'month', value: yearMonthParam };
-                                console.log('时间筛选：月份 (参数)', yearMonthParam);
                             }
                         } else {
                             timeFilter = { type: 'month', value: yearMonthMatch[2] };
-                            console.log('时间筛选：月份', yearMonthMatch[2]);
                         }
                     }
                     // 解析 strftime('%Y', datetime) = '2026' 或 strftime('%Y', datetime) = ?
@@ -249,11 +389,9 @@ class LocalDatabaseService {
                             const yearParam = params.find(p => typeof p === 'string' && p.length === 4 && /^\d+$/.test(p));
                             if (yearParam) {
                                 timeFilter = { type: 'year', value: yearParam };
-                                console.log('时间筛选：年份 (参数)', yearParam);
                             }
                         } else {
                             timeFilter = { type: 'year', value: yearMatch[2] };
-                            console.log('时间筛选：年份', yearMatch[2]);
                         }
                     }
                     // 解析 datetime BETWEEN ? AND ?
@@ -262,20 +400,15 @@ class LocalDatabaseService {
                         const dateParams = params.filter(p => typeof p === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p));
                         if (dateParams.length >= 2) {
                             timeFilter = { type: 'range', start: dateParams[0], end: dateParams[1] };
-                            console.log('时间筛选：日期范围', dateParams[0], '至', dateParams[1]);
                         }
                     }
                 }
                 
-                const totalTransactions = this.data.transactions?.length || 0;
-                console.log('交易总数:', totalTransactions);
-                console.log('分类总数:', this.data.categories?.length || 0);
                 
                 let transactionsToProcess = this.data.transactions || [];
                 
                 // 应用时间筛选
                 if (timeFilter) {
-                    console.log('应用时间筛选:', timeFilter);
                     transactionsToProcess = transactionsToProcess.filter(t => {
                         const date = new Date(t.datetime);
                         if (timeFilter.type === 'range') {
@@ -288,7 +421,6 @@ class LocalDatabaseService {
                         }
                         return true;
                     });
-                    console.log('时间筛选后交易数:', transactionsToProcess.length);
                 }
                 
                 // 按分类分组统计
@@ -310,15 +442,11 @@ class LocalDatabaseService {
                 });
                 
                 // 统计交易 - 使用筛选后的数据集
-                let transactionCount = 0;
-                let totalAmount = 0;
                 transactionsToProcess.forEach(t => {
                     if (!filterType || t.type === filterType) {
                         if (t.category_id && categoryStats[t.category_id]) {
                             // 有分类的交易，统计到对应分类
                             categoryStats[t.category_id].total += Math.abs(parseFloat(t.amount) || 0);
-                            transactionCount++;
-                            totalAmount += Math.abs(parseFloat(t.amount) || 0);
                         } else if (!t.category_id) {
                             // 没有分类的交易，创建一个"未分类"条目
                             const uncategorizedKey = `uncategorized_${t.type}`;
@@ -334,23 +462,16 @@ class LocalDatabaseService {
                                 };
                             }
                             categoryStats[uncategorizedKey].total += Math.abs(parseFloat(t.amount) || 0);
-                            transactionCount++;
-                            totalAmount += Math.abs(parseFloat(t.amount) || 0);
                         }
                     }
                 });
                 
-                console.log('处理的交易数:', transactionCount, '(总计:', totalTransactions, ')');
-                console.log('总金额:', totalAmount);
                 
                 // 转换为数组并按 total 降序排序
                 const result = Object.values(categoryStats)
                     .filter(c => c.total > 0)
                     .sort((a, b) => b.total - a.total);
                 
-                console.log('返回的分类统计:', result.length, '条');
-                console.log('分类统计结果:', result);
-                console.log('=== 分类统计查询结束 ===');
                 
                 return { values: result };
             } catch (error) {
@@ -386,30 +507,23 @@ class LocalDatabaseService {
             let paramIndex = 0;
             if (whereMatch) {
                 const whereClause = whereMatch[1];
-                console.log('=== SELECT * FROM transactions 查询 ===');
-                console.log('WHERE 子句:', whereClause);
-                console.log('params:', params);
-                console.log('原始数据:', this.data.transactions.length, '条');
                 
                 // 根据 WHERE 子句中条件的顺序来提取对应的参数值
                 // 这样可以确保参数与条件正确匹配
                 const extractedValues = {};
                 
                 // 按 SQL 中条件出现的顺序提取参数值
-                console.log('=== 开始提取参数 ===');
                 
                 // 1. type = ?
                 const typeMatchInWhere = whereClause.match(/\btype\s*=\s*\?/);
                 if (typeMatchInWhere && paramIndex < params.length) {
                     extractedValues.type = params[paramIndex++];
-                    console.log('提取 type:', extractedValues.type);
                 }
                 
                 // 2. category_id = ? (注意：不匹配 category_id IN (?,?,?))
                 const categoryIdEqMatchInWhere = whereClause.match(/\bcategory_id\s*=\s*\?/);
                 if (categoryIdEqMatchInWhere && paramIndex < params.length) {
                     extractedValues.category_id = params[paramIndex++];
-                    console.log('提取 category_id:', extractedValues.category_id);
                 }
                 
                 // 2b. category_id IN (?,?,?) - 处理 IN 查询
@@ -417,27 +531,23 @@ class LocalDatabaseService {
                 if (categoryIdInMatchInWhere && paramIndex < params.length) {
                     // 计算 IN 中有几个参数
                     const placeholderCount = (categoryIdInMatchInWhere[1].match(/\?/g) || []).length;
-                    console.log('检测到 category_id IN 查询，占位符数量:', placeholderCount);
                     // 提取这些参数
                     extractedValues.category_id_in = [];
                     for (let i = 0; i < placeholderCount && paramIndex < params.length; i++) {
                         extractedValues.category_id_in.push(params[paramIndex++]);
                     }
-                    console.log('提取 category_id_in:', extractedValues.category_id_in);
                 }
                 
                 // 3. parent_category_id = ?
                 const parentCategoryIdMatchInWhere = whereClause.match(/\bparent_category_id\s*=\s*\?/);
                 if (parentCategoryIdMatchInWhere && paramIndex < params.length) {
                     extractedValues.parent_category_id = params[paramIndex++];
-                    console.log('提取 parent_category_id:', extractedValues.parent_category_id);
                 }
                 
                 // 4. account_id = ?
                 const accountIdMatchInWhere = whereClause.match(/\baccount_id\s*=\s*\?/);
                 if (accountIdMatchInWhere && paramIndex < params.length) {
                     extractedValues.account_id = params[paramIndex++];
-                    console.log('提取 account_id:', extractedValues.account_id);
                 }
                 
                 // 5. strftime('%Y-%m', datetime) = ? 或 strftime('%Y', datetime) = ?
@@ -449,10 +559,8 @@ class LocalDatabaseService {
                                       !whereClause.includes('%Y-%m');
                     if (isYearOnly) {
                         extractedValues.year = String(params[paramIndex++]);
-                        console.log('提取 year:', extractedValues.year);
                     } else {
                         extractedValues.yearMonth = params[paramIndex++];
-                        console.log('提取 yearMonth:', extractedValues.yearMonth);
                     }
                 }
                 
@@ -465,7 +573,6 @@ class LocalDatabaseService {
                 if (betweenMatchInWhere && paramIndex + 1 < params.length) {
                     extractedValues.startDate = params[paramIndex++];
                     extractedValues.endDate = params[paramIndex++];
-                    console.log('提取 start/end date:', extractedValues.startDate, extractedValues.endDate);
                 }
                 
                 // 7. note LIKE ? (keyword 搜索，可能有 2 个或 4 个 LIKE 参数)
@@ -477,60 +584,52 @@ class LocalDatabaseService {
                         paramIndex++;
                         extraLikeParams++;
                     }
-                    extractedValues.keyword = keywordPattern1.replace(/%/g, '');
-                    console.log('提取 keyword:', extractedValues.keyword, '跳过了', extraLikeParams, '个 LIKE 参数');
+                    // 下面过滤时是拿 t.note.toLowerCase() 去 includes 的，关键词也必须
+                    // 先转小写，否则搜 "KFC" 永远搜不到备注里的 "kfc"（统计页那份实现
+                    // 已经转过小写，这里是漏了的那个）
+                    extractedValues.keyword = keywordPattern1.replace(/%/g, '').toLowerCase();
                 }
                 
                 // 8. id = ? (用于 EditRecord 等页面加载单条记录)
                 const idMatchInWhere = whereClause.match(/\bid\s*=\s*\?/);
                 if (idMatchInWhere && paramIndex < params.length) {
                     extractedValues.id = params[paramIndex++];
-                    console.log('提取 id:', extractedValues.id);
                 }
                 
-                console.log('最终提取的参数值:', extractedValues);
                 
                 // 应用筛选条件 - 使用外层的 result 变量
                 // 注意：不要重新声明 result，直接修改外层的 result
                 if (extractedValues.type !== undefined) {
                     result = result.filter(t => t.type === extractedValues.type);
-                    console.log('type 筛选:', extractedValues.type, '->', result.length, '条');
                 }
                 
                 if (extractedValues.category_id !== undefined) {
                     result = result.filter(t => t.category_id === extractedValues.category_id);
-                    console.log('category_id 筛选:', extractedValues.category_id, '->', result.length, '条');
                 }
                 
                 if (extractedValues.category_id_in !== undefined && extractedValues.category_id_in.length > 0) {
                     result = result.filter(t => extractedValues.category_id_in.includes(t.category_id));
-                    console.log('category_id IN 筛选:', extractedValues.category_id_in, '->', result.length, '条');
                 }
                 
                 if (extractedValues.parent_category_id !== undefined) {
                     result = result.filter(t => t.parent_category_id === extractedValues.parent_category_id);
-                    console.log('parent_category_id 筛选:', extractedValues.parent_category_id, '->', result.length, '条');
                 }
                 
                 // category_id IS NULL 没有占位符，单独处理：筛出「未分类」的历史流水
                 if (/\bcategory_id\s+IS\s+NULL/i.test(whereClause)) {
                     result = result.filter(t => !t.category_id);
-                    console.log('未分类筛选 ->', result.length, '条');
                 }
                 
                 if (extractedValues.account_id !== undefined) {
                     result = result.filter(t => t.account_id === extractedValues.account_id);
-                    console.log('account_id 筛选:', extractedValues.account_id, '->', result.length, '条');
                 }
                 
                 if (extractedValues.id !== undefined) {
                     result = result.filter(t => t.id == extractedValues.id);
-                    console.log('id 筛选:', extractedValues.id, '->', result.length, '条');
                 }
                 
                 if (extractedValues.yearMonth !== undefined) {
                     result = result.filter(t => t.datetime && t.datetime.startsWith(extractedValues.yearMonth));
-                    console.log('年月筛选:', extractedValues.yearMonth, '->', result.length, '条');
                 }
                 
                 if (extractedValues.year !== undefined) {
@@ -538,7 +637,6 @@ class LocalDatabaseService {
                         const tYear = new Date(t.datetime).getFullYear().toString();
                         return tYear === extractedValues.year;
                     });
-                    console.log('年份筛选:', extractedValues.year, '->', result.length, '条');
                 }
                 
                 if (extractedValues.keyword !== undefined) {
@@ -548,12 +646,10 @@ class LocalDatabaseService {
                         (t.account_name && t.account_name.toLowerCase().includes(extractedValues.keyword)) ||
                         (t.amount != null && String(t.amount).includes(extractedValues.keyword))
                     );
-                    console.log('keyword 筛选:', extractedValues.keyword, '->', result.length, '条');
                 }
                 
                 if (extractedValues.startDate !== undefined && extractedValues.endDate !== undefined) {
                     result = result.filter(t => t.datetime >= extractedValues.startDate && t.datetime <= extractedValues.endDate);
-                    console.log('日期范围筛选:', extractedValues.startDate, 'to', extractedValues.endDate, '->', result.length, '条');
                 }
                 
                 // 解析 parent_category_id 条件 - 查找该一级分类下的所有二级分类的交易（硬编码 ID 的情况）
@@ -564,7 +660,6 @@ class LocalDatabaseService {
                         .filter(c => c.parent_id === parentCategoryId)
                         .map(c => c.id);
                     result = result.filter(t => childCategoryIds.includes(t.category_id));
-                    console.log('parent_category_id 筛选 (硬编码):', parentCategoryId, '->', result.length, '条');
                 }
             }
             
@@ -587,16 +682,14 @@ class LocalDatabaseService {
                 limit = parseInt(params[paramIndex++])
             }
             if (offsetMatch === null && /OFFSET\s*\?/i.test(sql) && paramIndex < params.length) {
-                offset = parseInt(params[paramIndex++])
+                // 这里是最后一个消费 paramIndex 的地方，不需要再自增
+                offset = parseInt(params[paramIndex])
             }
             
             if (limit !== undefined) {
                 result = result.slice(offset, offset + limit);
             }
             
-            console.log('=== 查询返回前 ===');
-            console.log('result.length:', result.length);
-            console.log('返回的数据:', { values: result }.values.length);
             
             return { values: result };
         }
@@ -611,10 +704,6 @@ class LocalDatabaseService {
             lowerSql.includes('sum');
         
         if (isMonthlyTrend) {
-            console.log('=== 检测到月度趋势查询 ===')
-            console.log('SQL:', sql)
-            console.log('params:', params)
-            console.log('lowerSql:', lowerSql.substring(0, 200))
             
             // 获取所有交易数据
             let transactions = [...this.data.transactions || []]
@@ -632,11 +721,8 @@ class LocalDatabaseService {
             
             // 解析 WHERE 条件（使用 [\s\S] 匹配包括换行符的所有字符）
             const whereMatch = sql.match(/WHERE\s+([\s\S]+?)\s+GROUP\s+BY/i);
-            console.log('whereMatch:', whereMatch)
             if (whereMatch) {
                 const whereClause = whereMatch[1];
-                console.log('WHERE clause:', whereClause)
-                console.log('params:', params)
                 
                 // 处理 date(?, '-5 months') 类型的参数
                 let processedParams = [];
@@ -653,7 +739,6 @@ class LocalDatabaseService {
                         const baseDate = new Date(baseDateStr);
                         baseDate.setMonth(baseDate.getMonth() + monthsOffset);
                         const calculatedDate = baseDate.toISOString().split('T')[0];
-                        console.log('日期计算：', params[0], '+', monthsOffset, '个月 =', calculatedDate)
                         processedParams.push(calculatedDate);
                         paramIndex++;
                     }
@@ -670,7 +755,6 @@ class LocalDatabaseService {
                 // 解析 >= date 条件
                 if (whereClause.includes("strftime('%Y-%m', datetime) >= ?")) {
                     const startDate = processedParams[procIndex++];
-                    console.log('起始日期:', startDate)
                     // 比较年月部分
                     transactions = transactions.filter(t => {
                         if (!t.datetime) return false;
@@ -682,7 +766,6 @@ class LocalDatabaseService {
                 // 解析 <= 条件
                 if (whereClause.includes("strftime('%Y-%m', datetime) <= ?")) {
                     const endDate = processedParams[procIndex++];
-                    console.log('结束日期:', endDate)
                     // 比较年月部分
                     transactions = transactions.filter(t => {
                         if (!t.datetime) return false;
@@ -694,25 +777,19 @@ class LocalDatabaseService {
                 // 解析 type 条件
                 if (whereClause.includes('type = ?')) {
                     const type = processedParams[procIndex++];
-                    console.log('过滤 type:', type)
                     transactions = transactions.filter(t => t.type === type);
                 }
                 
-                // 解析年月条件
+                // 解析年月条件（这两条是 procIndex 的最后消费点，之后不再自增）
                 if (whereClause.includes("strftime('%Y-%m', datetime) = ?")) {
-                    const yearMonth = processedParams[procIndex++];
-                    console.log('过滤年月:', yearMonth)
+                    const yearMonth = processedParams[procIndex];
                     transactions = transactions.filter(t => t.datetime && t.datetime.startsWith(yearMonth));
                 } else if (whereClause.includes("strftime('%Y', datetime) = ?")) {
-                    const year = processedParams[procIndex++];
-                    console.log('过滤年份:', year, '类型:', typeof year)
-                    const beforeCount = transactions.length;
+                    const year = processedParams[procIndex];
                     transactions = transactions.filter(t => t.datetime && t.datetime.startsWith(String(year)));
-                    console.log('年份筛选：', beforeCount, '->', transactions.length, '条')
                 }
             }
             
-            console.log('过滤后的交易数:', transactions.length)
             
             // 按年月和 type 分组统计
             const monthlyStats = {}
@@ -736,17 +813,12 @@ class LocalDatabaseService {
             })
             
             const result = Object.values(monthlyStats)
-            console.log('月度趋势结果:', result.length, '条')
-            console.log('月度趋势详情:', result)
             
             return { values: result }
         }
         
         // SELECT type, SUM(amount) as total FROM transactions ... GROUP BY type (统计查询)
         if (hasFromTable('transactions') && lowerSql.includes('sum') && lowerSql.includes('group by')) {
-            console.log('=== 检测到聚合查询 ===')
-            console.log('SQL:', sql)
-            console.log('params:', params)
             
             // 获取所有交易数据
             let transactions = [...this.data.transactions || []]
@@ -755,8 +827,6 @@ class LocalDatabaseService {
             const whereMatch = sql.match(/WHERE\s+(.+?)\s+GROUP\s+BY/i);
             if (whereMatch) {
                 const whereClause = whereMatch[1];
-                console.log('WHERE clause:', whereClause)
-                console.log('params:', params)
                 
                 // 处理参数，构建 processedParams 数组
                 let processedParams = [];
@@ -766,8 +836,6 @@ class LocalDatabaseService {
                 // 构建条件解析顺序映射 (注意检测顺序，避免 parent_category_id 被误判为 category_id)
                 const conditionOrder = [];
                 
-                console.log('=== 开始解析 WHERE 条件 ===');
-                console.log('WHERE clause:', whereClause);
                 
                 // 使用正则表达式精确匹配，避免 parent_category_id 被误判为 category_id
                 const hasType = whereClause.match(/\btype\s*=\s*\?/);
@@ -776,12 +844,6 @@ class LocalDatabaseService {
                 // category_id IN (?,?,?) —— 筛某个一级分类时要把它自己和它的二级分类一起算上
                 const hasCategoryIn = whereClause.match(/\bcategory_id\s+IN\s*\(([^)]+)\)/);
                 
-                console.log('检测结果:', {
-                    hasType: !!hasType,
-                    hasParentCategory: !!hasParentCategory,
-                    hasCategory: !!hasCategory,
-                    categoryMatch: hasCategory ? hasCategory[0] : null
-                });
                 
                 // 注意：这里必须严格按 WHERE 里条件的先后顺序 push，
                 // 因为下面 forEach 是拿 params[paramIndex++] 按顺序取的。
@@ -798,7 +860,6 @@ class LocalDatabaseService {
                 if (whereClause.includes('datetime BETWEEN ? AND ?')) conditionOrder.push('dateRange');
                 if (whereClause.includes('note LIKE ?')) conditionOrder.push('keyword');
                 
-                console.log('最终条件解析顺序:', conditionOrder);
                 
                 // 按顺序解析每个条件
                 conditionOrder.forEach(condition => {
@@ -807,22 +868,19 @@ class LocalDatabaseService {
                     
                     switch(condition) {
                         case 'type':
-                            console.log('过滤 type:', param);
                             transactions = transactions.filter(t => t.type === param);
                             break;
                         case 'category_id':
-                            console.log('过滤 category_id:', param);
                             transactions = transactions.filter(t => t.category_id === param);
                             break;
-                        case 'parent_category_id':
-                            console.log('过滤 parent_category_id:', param);
+                        case 'parent_category_id': {
                             // 找到该一级分类下的所有二级分类
                             const childCategoryIds = this.data.categories
                                 .filter(c => c.parent_id === param)
                                 .map(c => c.id);
-                            console.log('二级分类 IDs:', childCategoryIds);
                             transactions = transactions.filter(t => childCategoryIds.includes(t.category_id));
                             break;
+                        }
                         case 'categoryIn': {
                             // IN 里有几个占位符就要吃掉几个参数，否则后面的日期范围会错位
                             const placeholderCount = (hasCategoryIn[1].match(/\?/g) || []).length;
@@ -832,23 +890,19 @@ class LocalDatabaseService {
                                 processedParams.push(next);
                                 categoryIds.push(next);
                             }
-                            console.log('过滤 category_id IN:', categoryIds);
                             transactions = transactions.filter(t => categoryIds.includes(t.category_id));
                             break;
                         }
                         case 'yearMonth':
-                            console.log('过滤年月:', param);
                             transactions = transactions.filter(t => t.datetime && t.datetime.startsWith(param));
                             break;
                         case 'year':
-                            console.log('过滤年份:', param);
                             transactions = transactions.filter(t => t.datetime && t.datetime.startsWith(String(param)));
                             break;
                         case 'keyword':
                             if (param) {
                                 const keyword = param.replace(/%/g, '');
                                 const kw = keyword.toLowerCase();
-                                console.log('过滤 keyword:', keyword);
                                 // 这里是原始流水记录，没有 category_name / account_name
                                 // （那是查询时 join 出来的）。只比 note 的话，按分类名或账户名
                                 // 搜出来的记录会被统计漏掉，列表有数据、顶部汇总却是 0
@@ -862,14 +916,14 @@ class LocalDatabaseService {
                                 );
                             }
                             break;
-                        case 'dateRange':
-                            console.log('过滤日期范围:', param);
+                        case 'dateRange': {
                             const endDate = params[paramIndex++];
                             processedParams.push(endDate);
                             transactions = transactions.filter(t => 
                                 t.datetime && t.datetime >= param && t.datetime <= endDate
                             );
                             break;
+                        }
                     }
                 });
                 
@@ -879,7 +933,6 @@ class LocalDatabaseService {
                 }
             }
             
-            console.log('过滤后的交易数:', transactions.length)
             
             // 按 type 分组统计
             const stats = {
@@ -896,7 +949,6 @@ class LocalDatabaseService {
                 }
             })
             
-            console.log('统计结果:', stats)
             
             // 返回格式化为 SQL 查询结果
             const result = []
@@ -907,7 +959,6 @@ class LocalDatabaseService {
                 result.push({ type: 'expense', total: stats.expense })
             }
             
-            console.log('聚合查询返回:', result)
             return { values: result }
         }
         
@@ -981,8 +1032,7 @@ class LocalDatabaseService {
             return { values: result };
         }
         
-        // 其他查询返回空结果
-        return { values: [] };
+        throw unsupportedSql('query', sql);
     }
 
     /**
@@ -1062,7 +1112,6 @@ class LocalDatabaseService {
                 sort_order: params[6]
             };
             
-            console.log('localDatabase - INSERT account:', account)
             
             this.data.accounts.push(account);
             await this.save();
@@ -1072,70 +1121,53 @@ class LocalDatabaseService {
         
         // UPDATE transactions
         if (lowerSql.startsWith('update transactions')) {
-            console.log('=== UPDATE transactions ===')
-            console.log('SQL:', sql)
-            console.log('params:', params)
             
             // 修改正则表达式：匹配 WHERE id = ? 格式 (支持参数占位符)
             const whereMatch = sql.match(/WHERE\s+id\s*=\s*\?/i);
-            console.log('whereMatch:', whereMatch)
             
             if (whereMatch) {
                 // ID 是 params 中的最后一个参数
                 const id = params[params.length - 1];
-                console.log('交易 ID:', id)
                 const index = this.data.transactions.findIndex(t => t.id === id);
-                console.log('交易索引:', index)
-                console.log('当前交易数据:', this.data.transactions[index])
                 
                 if (index !== -1) {
                     // 解析 SQL 中的字段顺序，按顺序映射 params 到字段名
                     const setMatch = sql.match(/SET\s+(.+?)\s+WHERE/i);
-                    console.log('setMatch:', setMatch)
                     if (setMatch) {
                         const setClause = setMatch[1];
-                        console.log('setClause:', setClause)
                         
                         // 分割字段
                         const setParts = setClause.split(',');
-                        console.log('分割后的字段:', setParts)
                         
                         const fieldNames = setParts.map(s => {
                             const fieldName = s.trim().split('=')[0].trim();
-                            console.log(`字段解析: "${s}" -> "${fieldName}"`)
                             return fieldName
                         });
-                        console.log('字段名:', fieldNames)
-                        console.log('参数值:', params)
-                        console.log('参数数量:', params.length, '字段数量:', fieldNames.length)
                         
                         const updates = {};
                         fieldNames.forEach((field, idx) => {
                             if (params[idx] !== undefined) {
                                 updates[field] = params[idx];
-                                console.log(`  ${field} = ${params[idx]}`)
                             }
                         });
-                        console.log('更新内容:', updates)
                         
                         this.data.transactions[index] = {
                             ...this.data.transactions[index],
                             ...updates
                         };
                         
-                        console.log('更新后的数据:', this.data.transactions[index])
                         
                         await this.save();
-                        console.log('数据已保存到 localStorage')
                         return { rowsAffected: 1 };
                     } else {
-                        console.error('无法解析 SET 子句')
+                        throw unsupportedSql('execute', sql)
                     }
                 } else {
-                    console.error('未找到交易记录:', id)
+                    // 目标记录不存在，0 行是正常语义（例如刚被别处删掉）
+                    console.warn('[LocalDB] 未找到交易记录:', id)
                 }
             } else {
-                console.error('无法解析 WHERE 子句')
+                throw unsupportedSql('execute', sql)
             }
             
             return { rowsAffected: 0 };
@@ -1160,7 +1192,6 @@ class LocalDatabaseService {
                 if (index !== -1) {
                     this.data.transactions.splice(index, 1);
                     await this.save();
-                    console.log(`DELETE transactions: 删除 ID=${id}`);
                     return { rowsAffected: 1 };
                 }
             }
@@ -1187,7 +1218,6 @@ class LocalDatabaseService {
                 if (index !== -1) {
                     this.data.categories.splice(index, 1);
                     await this.save();
-                    console.log(`DELETE categories: 删除 ID=${id}`);
                     return { rowsAffected: 1 };
                 }
             }
@@ -1209,14 +1239,11 @@ class LocalDatabaseService {
                 // 参数化 SQL: WHERE id = ?
                 // ID 是 params 中的最后一个参数
                 id = params[params.length - 1];
-                console.log('从 params 最后一个元素获取 ID:', id)
             }
             
-            console.log('最终 ID:', id, '类型:', typeof id)
             
             if (id !== null && id !== undefined) {
                 const index = this.data.categories.findIndex(c => c.id === id);
-                console.log('查找索引:', index)
                 
                 if (index !== -1) {
                     const setMatch = sql.match(/SET\s+(.+?)\s+WHERE/i);
@@ -1238,13 +1265,13 @@ class LocalDatabaseService {
                         await this.save();
                         return { rowsAffected: 1 };
                     } else {
-                        console.error('分类更新失败：无法解析 SET 子句');
+                        throw unsupportedSql('execute', sql);
                     }
                 } else {
-                    console.error('分类更新失败：找不到 id', id);
+                    console.warn('[LocalDB] 分类更新：找不到 id', id);
                 }
             } else {
-                console.error('分类更新失败：参数错误', { id, params, sql });
+                throw unsupportedSql('execute', sql);
             }
             
             return { rowsAffected: 0 };
@@ -1252,31 +1279,21 @@ class LocalDatabaseService {
         
         // UPDATE accounts
         if (lowerSql.startsWith('update accounts')) {
-            console.log('=== UPDATE accounts ===')
-            console.log('SQL:', sql)
-            console.log('params:', params)
             
             // 匹配 WHERE id = ? 格式 (支持参数占位符)
             const whereMatch = sql.match(/WHERE\s+id\s*=\s*\?/i);
-            console.log('whereMatch:', whereMatch)
             
             if (whereMatch) {
                 // ID 是 params 中的最后一个参数
                 const id = params[params.length - 1];
-                console.log('账户 ID:', id)
                 const index = this.data.accounts.findIndex(a => a.id === id);
-                console.log('账户索引:', index)
                 
                 if (index !== -1) {
                     // 解析 SQL 中的字段顺序，按顺序映射 params 到字段名
                     const setMatch = sql.match(/SET\s+(.+?)\s+WHERE/i);
-                    console.log('setMatch:', setMatch)
                     if (setMatch) {
                         const setClause = setMatch[1];
-                        console.log('setClause:', setClause)
                         const fieldNames = setClause.split(',').map(s => s.trim().split('=')[0].trim());
-                        console.log('字段名:', fieldNames)
-                        console.log('参数值:', params)
                         
                         const updates = {};
                         fieldNames.forEach((field, idx) => {
@@ -1284,26 +1301,23 @@ class LocalDatabaseService {
                                 updates[field] = params[idx];
                             }
                         });
-                        console.log('更新内容:', updates)
                         
                         this.data.accounts[index] = {
                             ...this.data.accounts[index],
                             ...updates
                         };
                         
-                        console.log('更新后的数据:', this.data.accounts[index])
                         
                         await this.save();
-                        console.log('数据已保存到 localStorage')
                         return { rowsAffected: 1 };
                     } else {
-                        console.error('无法解析 SET 子句')
+                        throw unsupportedSql('execute', sql)
                     }
                 } else {
-                    console.error('未找到账户记录:', id)
+                    console.warn('[LocalDB] 未找到账户记录:', id)
                 }
             } else {
-                console.error('无法解析 WHERE 子句')
+                throw unsupportedSql('execute', sql)
             }
             
             return { rowsAffected: 0 };
@@ -1314,8 +1328,6 @@ class LocalDatabaseService {
             // 支持两种格式：
             // 1. WHERE id = ? (参数化查询)
             // 2. WHERE id = 4 (字面量)
-            const whereMatch = sql.match(/WHERE\s+id\s*=\s*\?/i) || sql.match(/WHERE\s+id\s*=\s*(\d+)/i);
-            
             let id;
             if (sql.match(/WHERE\s+id\s*=\s*\?/i)) {
                 // 参数化查询，从 params 中获取 ID
@@ -1334,17 +1346,14 @@ class LocalDatabaseService {
                 if (index !== -1) {
                     this.data.accounts.splice(index, 1);
                     await this.save();
-                    console.log(`DELETE accounts: 删除 ID=${id}, 原账户数=${this.data.accounts.length + 1}, 删除后=${this.data.accounts.length}`);
                     return { rowsAffected: 1 };
-                } else {
-                    console.log(`DELETE accounts: 未找到 ID=${id} 的账户`);
                 }
             }
             
             return { rowsAffected: 0 };
         }
-        
-        return { rowsAffected: 0 };
+
+        throw unsupportedSql('execute', sql);
     }
 
     /**
@@ -1378,25 +1387,51 @@ class LocalDatabaseService {
         }
         try {
             const json = JSON.stringify(this.data);
-            const sizeKB = json.length / 1024;
-            if (sizeKB > 4500) {
-                console.error('[LocalDB] 数据量过大(' + sizeKB.toFixed(0) + 'KB)，已紧急阻止写入以防止数据丢失');
-                throw new Error('存储空间不足，数据量已接近上限。请立即导出备份后清理旧数据。当前: ' + sizeKB.toFixed(0) + 'KB');
-            }
-            if (sizeKB > 3000) {
-                console.warn('[LocalDB] 数据量较大(' + sizeKB.toFixed(1) + 'KB)，接近 localStorage 限制，建议导出备份');
-            }
-            localStorage.setItem('goldwise_data', json);
+            // 体积拦截在 dbStorage 里：只有 localStorage 回退路径有 5MB 硬上限，
+            // IndexedDB 没有这个量级的问题
+            await writeRaw(json);
             this._dirty = false;
+            this._mirrorLater(json);
         } catch (error) {
             this._dirty = true;
+            await this._rollbackToLastSaved();
             if (error.name === 'QuotaExceededError' || error.message.includes('quota') || error.message.includes('存储空间不足')) {
-                console.error('[LocalDB] localStorage 配额已满！数据量过大，请导出备份后清理旧数据');
+                console.error('[LocalDB] 存储配额已满！数据量过大，请导出备份后清理旧数据');
                 throw new Error('存储空间不足，请导出备份后清理旧数据');
             } else {
                 console.error('[LocalDB] 保存失败:', error);
                 throw error;
             }
+        }
+    }
+
+    /**
+     * 刚落盘的这份数据在原生端再镜像一份（浏览器端什么都不做）。
+     *
+     * 不 await、不抛错：存储里那份才是主库，镜像只是"另一份"，
+     * 它的问题不该影响正在进行的保存。
+     */
+    _mirrorLater(json) {
+        import('./backup.js')
+            .then(({ backupService }) => backupService.scheduleMirror(json))
+            .catch(() => {});
+    }
+
+    /**
+     * 落盘失败时把内存回滚到上一次成功写入的状态（直接从存储里读回，
+     * 不用额外缓存整份数据）。
+     *
+     * 不回滚的话，界面会继续显示一条其实没存下来的记录：用户只看到一句
+     * 「保存失败」，列表里那条却还在，重启后凭空消失。
+     */
+    async _rollbackToLastSaved() {
+        try {
+            const stored = await readRaw();
+            if (!stored) return;
+            this.data = JSON.parse(stored);
+            this._recalcMaxIds();
+        } catch (e) {
+            console.error('[LocalDB] 回滚到上次落盘状态失败:', e);
         }
     }
 
@@ -1485,12 +1520,16 @@ class LocalDatabaseService {
                 category.icon = category.icon_key;
             }
         });
+        // 恢复旧备份时也顺手做同样的整理，避免把已经合并好/换好图标的分类又带回去
+        this._mergeDuplicateTransitCategories();
+        this._mergeSmokeTeaIntoDrink();
+        this._applyCustomCategoryIcons();
+        this.data._schemaVersion = this._schemaVersion;
         this._recalcMaxIds();
 
         const txCount = this.data.transactions ? this.data.transactions.length : 0;
         const catCount = this.data.categories ? this.data.categories.length : 0;
         const accCount = this.data.accounts ? this.data.accounts.length : 0;
-        console.log('[LocalDB] importData 准备写入: ' + txCount + '条交易, ' + catCount + '个分类, ' + accCount + '个账户');
 
         try {
             await this._saveInternal();
@@ -1503,13 +1542,13 @@ class LocalDatabaseService {
             throw new Error('数据写入失败：' + saveErr.message + '\n请尝试清理存储空间后重试');
         }
 
-        const stored = localStorage.getItem('goldwise_data');
+        const stored = await readRaw();
         if (!stored) {
             this.data = oldSnapshot;
             this._maxTxId = oldMaxTxId;
             this._maxCatId = oldMaxCatId;
             this._maxAccId = oldMaxAccId;
-            throw new Error('数据写入验证失败：localStorage 读取为空');
+            throw new Error('数据写入验证失败：回读存储为空');
         }
         let verifyData;
         try {
@@ -1531,13 +1570,12 @@ class LocalDatabaseService {
             this._maxAccId = oldMaxAccId;
             throw new Error('数据写入验证失败：预期' + txCount + '条交易，实际' + vTx + '条');
         }
-        console.log('[LocalDB] importData 验证成功: ' + vTx + '/' + vCat + '/' + vAcc);
     }
 
-    reload() {
-        const stored = localStorage.getItem('goldwise_data');
+    async reload() {
+        const stored = await readRaw();
         if (!stored) {
-            console.warn('[LocalDB] reload: localStorage 为空，使用默认数据');
+            console.warn('[LocalDB] reload: 存储为空，使用默认数据');
             this.data = { categories: [], accounts: [], transactions: [] };
             this._maxTxId = 0;
             this._maxCatId = 0;
@@ -1550,14 +1588,12 @@ class LocalDatabaseService {
             const txCount = this.data.transactions ? this.data.transactions.length : 0;
             const catCount = this.data.categories ? this.data.categories.length : 0;
             const accCount = this.data.accounts ? this.data.accounts.length : 0;
-            console.log('[LocalDB] reload 完成: ' + txCount + '条交易, ' + catCount + '个分类, ' + accCount + '个账户');
             return { success: true, count: txCount + catCount + accCount };
         } catch (error) {
             console.error('[LocalDB] reload 解析失败:', error);
             const backupKey = 'goldwise_data_backup_reload_' + Date.now();
             try {
                 localStorage.setItem(backupKey, stored);
-                console.log('[LocalDB] 已备份损坏数据到: ' + backupKey);
             } catch (e) { /* ignore */ }
             return { success: false, message: '数据解析失败，已备份损坏数据' };
         }
@@ -1618,6 +1654,138 @@ class LocalDatabaseService {
         });
 
         return moved;
+    }
+
+    /**
+     * 合并「公共交通」下重复的两个二级分类。
+     *
+     * 早期一次迁移把挂在一级分类「公共交通」上的旧流水，自动下沉成了同名的二级分类
+     * 「公共交通」；后来用户实际记账选的是默认的二级分类「公交地铁」，于是同一组里
+     * 同时存在「公交地铁」（新流水）和「公共交通」（2015~2025 的历史流水）。
+     * 这里把旧流水的 category_id 全部改到「公交地铁」上，再删掉重复的那个分类；
+     * 流水只改归属、不删记录。已合并过的数据不会命中条件，重复执行是幂等的。
+     *
+     * @returns {number} 被改归属的流水条数；没有可合并的分类时返回 0
+     */
+    _mergeDuplicateTransitCategories() {
+        const categories = this.data.categories || [];
+        const transactions = this.data.transactions || [];
+        if (categories.length === 0) return 0;
+
+        const isTopLevel = (c) => c.parent_id === null || c.parent_id === undefined || c.parent_id === 0;
+        const parent = categories.find(c => isTopLevel(c) && c.type === 'expense' && c.name === '公共交通');
+        if (!parent) return 0;
+
+        const siblings = categories.filter(c => Number(c.parent_id) === Number(parent.id) && c.type === 'expense');
+        const target = siblings.find(c => c.name === '公交地铁');
+        const legacy = siblings.find(c => c.name === '公共交通');
+        if (!target || !legacy || Number(target.id) === Number(legacy.id)) return 0;
+
+        let moved = 0;
+        for (const t of transactions) {
+            if (Number(t.category_id) === Number(legacy.id)) {
+                t.category_id = target.id;
+                moved++;
+            }
+        }
+        this.data.categories = categories.filter(c => Number(c.id) !== Number(legacy.id));
+        console.log(`[LocalDB] 已合并重复分类「公共交通」→「公交地铁」，转移流水 ${moved} 条`);
+        return moved;
+    }
+
+    /**
+     * 把「烟酒茶」并入内置的「饮料」。
+     *
+     * 2026-09-18 用户把「烟酒茶」单独拆成了一个二级分类（挂在「餐饮美食」下，和「饮料」同级），
+     * 后来希望只保留「饮料」，把烟酒茶的记录全部归到饮料下。
+     * 这里只改流水的 category_id 并删掉「烟酒茶」分类本身，流水一条不删、金额/备注/时间原样保留。
+     * 只有在「饮料」和「烟酒茶」同时存在时才合并，重复执行是幂等的。
+     *
+     * @returns {number} 被改归属的流水条数；条件不满足时返回 0
+     */
+    _mergeSmokeTeaIntoDrink() {
+        const categories = this.data.categories || [];
+        const transactions = this.data.transactions || [];
+        if (categories.length === 0) return 0;
+
+        const isTopLevel = (c) => c.parent_id === null || c.parent_id === undefined || c.parent_id === 0;
+        const parent = categories.find(c => isTopLevel(c) && c.type === 'expense' && c.name === '餐饮美食');
+        const siblings = parent
+            ? categories.filter(c => Number(c.parent_id) === Number(parent.id) && c.type === 'expense')
+            : categories.filter(c => c.type === 'expense');
+        const target = siblings.find(c => c.name === '饮料');
+        const source = siblings.find(c => c.name === '烟酒茶');
+        if (!target || !source || Number(target.id) === Number(source.id)) return 0;
+
+        let moved = 0;
+        for (const t of transactions) {
+            if (Number(t.category_id) === Number(source.id)) {
+                t.category_id = target.id;
+                moved++;
+            }
+        }
+        // 万一「烟酒茶」下还建过子分类，一并挂到「饮料」下，避免变成孤儿
+        for (const c of categories) {
+            if (Number(c.parent_id) === Number(source.id)) {
+                c.parent_id = target.id;
+            }
+        }
+        this.data.categories = categories.filter(c => Number(c.id) !== Number(source.id));
+        console.log(`[LocalDB] 已合并分类「烟酒茶」→「饮料」，转移流水 ${moved} 条`);
+        return moved;
+    }
+
+    /**
+     * 给用户手动新增的部分分类换上新设计的 2D 扁平图标（v2.0）。
+     *
+     * 只按「分类名 + 类型 + 所属父分类」精确命中，不认识的分类一律不动；
+     * 用户自己上传过 custom_icon 的分类也跳过（自传图标优先）。
+     * 罚款/教育学习/飞机/租房/火车/游戏 这 6 项继续沿用原图标，不在此列表中。
+     *
+     * @returns {number} 被更新图标的分类数
+     */
+    _applyCustomCategoryIcons() {
+        const categories = this.data.categories || [];
+        if (categories.length === 0) return 0;
+
+        const isTopLevel = (c) => c.parent_id === null || c.parent_id === undefined || c.parent_id === 0;
+        const rules = [
+            { name: 'token', type: 'expense', parent: '数码电器', icon: 'token' },
+            { name: '车险', type: 'expense', parent: '私家车', icon: 'car_insurance' },
+            { name: '其他', type: 'income', parent: '其他收入', icon: 'other_income' },
+            { name: '汽车用品', type: 'expense', parent: '私家车', icon: 'car_accessories' },
+            { name: '其他支出', type: 'expense', top: true, icon: 'other_expense' },
+            { name: '培训进修', type: 'expense', parent: '教育学习', icon: 'training' },
+            { name: '医保', type: 'income', top: true, icon: 'medical_insurance' },
+            { name: '意外保险', type: 'income', top: true, icon: 'accident_insurance' },
+            { name: '酒店', type: 'expense', parent: '休闲娱乐', icon: 'hotel' },
+            { name: '高速费', type: 'expense', parent: '私家车', icon: 'highway_toll' }
+        ];
+
+        let changed = 0;
+        for (const rule of rules) {
+            let list = categories.filter(c => c.name === rule.name && c.type === rule.type);
+            if (rule.top) {
+                list = list.filter(isTopLevel);
+            } else if (rule.parent) {
+                const parent = categories.find(p => p.name === rule.parent && p.type === rule.type && isTopLevel(p))
+                    || categories.find(p => p.name === rule.parent && p.type === rule.type);
+                if (!parent) continue;
+                list = list.filter(c => Number(c.parent_id) === Number(parent.id));
+            }
+            for (const c of list) {
+                if (c.custom_icon) continue;
+                if (c.icon !== rule.icon) {
+                    c.icon = rule.icon;
+                    changed++;
+                }
+            }
+        }
+
+        if (changed > 0) {
+            console.log(`[LocalDB] 已更新 ${changed} 个手动新增分类的图标`);
+        }
+        return changed;
     }
 
     _recalcMaxIds() {

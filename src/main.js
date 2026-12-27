@@ -10,6 +10,7 @@ app.use(router)
 
 // Initialize theme - this will set correct StatusBar colors based on system theme
 import { useAppStore } from './stores/app'
+import { useUiStore } from './stores/ui'
 useAppStore().initTheme()
 
 // Handle Android hardware back button
@@ -24,8 +25,16 @@ const subRoutes = ['/categories', '/categories/add', '/categories/edit', '/accou
 const modalRoutes = ['/record']
 
 CapacitorApp.addListener('backButton', async ({ canGoBack }) => {
+  const ui = useUiStore()
+
   // 页面内导航锁：防止短按+号后被 Capacitor 误判为返回手势
-  if (window.__navLocked) {
+  if (ui.navLocked) {
+    return
+  }
+
+  // 页面内优先处理的返回：例如流水页搜索框展开时，先收起搜索再返回。
+  // 处理器返回 true 表示这次返回已被消费，不再执行路由返回
+  if (ui.handleBack()) {
     return
   }
 

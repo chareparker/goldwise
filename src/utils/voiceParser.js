@@ -22,6 +22,7 @@ import {
   noteStopWords,
   incomeKeywords
 } from '../config/voiceAliases.js'
+import { classifyCategory } from './categoryClassifier.js'
 
 // ---------------------------------------------------------------
 // 归一化
@@ -117,7 +118,7 @@ function extractAmount(text) {
   // 模式1：中文数字 + 块/元，带角分：十二块五 / 二十五块五毛 / 九十块六毛八
   // 末尾的"角分"数字需排除后接时间/日期读法的情况，否则"36元八点"会被读成 36.8
   // 角后又跟一位就是"分"（六毛八 = 0.68），所以毛/角之后再挂一个可选数字
-  const cnRe = new RegExp(`(${CN_NUM_RE}+)\\s*(块|元)(?:([${ANGLE_DIGIT_CLASS}])(?![${ANGLE_EXCLUDE_CHARS}])\\s*(毛|角)?(?:([${ANGLE_DIGIT_CLASS}])\\s*分?)?)?`, 'g')
+  const cnRe = new RegExp(`(${CN_NUM_RE}+)\\s*(块|元)(?:([${ANGLE_DIGIT_CLASS}])(?![${ANGLE_EXCLUDE_CHARS}])\\s*(毛|角)?(?:([${ANGLE_DIGIT_CLASS}])\\s*分?)?)?\\s*钱?`, 'g')
   let m
   while ((m = cnRe.exec(text)) !== null) {
     let v = cnToNumber(m[1])
@@ -127,7 +128,7 @@ function extractAmount(text) {
   }
 
   // 模式2：阿拉伯数字 + 单位：12.5元 / 15块 / 3块5 / 600块 / 90块六毛八
-  const numRe = new RegExp(`(\\d+(?:\\.\\d{1,2})?)\\s*(元|块|毛|角)(?:([${ANGLE_DIGIT_CLASS}])(?![${ANGLE_EXCLUDE_CHARS}])\\s*(毛|角)?(?:([${ANGLE_DIGIT_CLASS}])\\s*分?)?)?`, 'g')
+  const numRe = new RegExp(`(\\d+(?:\\.\\d{1,2})?)\\s*(元|块|毛|角)(?:([${ANGLE_DIGIT_CLASS}])(?![${ANGLE_EXCLUDE_CHARS}])\\s*(毛|角)?(?:([${ANGLE_DIGIT_CLASS}])\\s*分?)?)?\\s*钱?`, 'g')
   while ((m = numRe.exec(text)) !== null) {
     // 主单位本身就是"毛/角"时，后面跟的那位是"分"：8毛6 = 0.86
     const jiaoAsUnit = m[2] === '毛' || m[2] === '角'
@@ -165,18 +166,23 @@ function extractAmount(text) {
   }
 
   // 模式5：中文数字紧跟金钱动词（无单位）：花了三十 / 发了八千 / 充了五十
+  // 后接量词/时间单位时只有数量没有价钱："买了三斤排骨"不该记 3 元
   const verbRe = /(?:花了|用了|付了|买了|充了|交了|缴了|发了|消费|花费|付款|共|是|就)\s*([零一二两三四五六七八九十百千]+)/g
   while ((m = verbRe.exec(text)) !== null) {
+    const next = text[m.index + m[0].length]
+    if (next && NON_MONEY_UNIT_CHARS.includes(next)) continue
     const v = cnToNumber(m[1])
     if (v > 0 && v < 10000000) {
       candidates.push({ value: v, unit: true, priority: 1, index: m.index + m[0].lastIndexOf(m[1]), length: m[1].length })
     }
   }
 
-  // 模式6：独立阿拉伯数字（兜底，排除"24号""12期"等已消费的场景）
+  // 模式6：独立阿拉伯数字（兜底，排除"24号""12点""2026年"等时间/量词场景）
   const bareRe = /(\d+(?:\.\d{1,2})?)/g
   while ((m = bareRe.exec(text)) !== null) {
     if (text[m.index - 1] === '点') continue // "点"后面是小数位/分钟，不能单独当金额
+    const next = text[m.index + m[0].length]
+    if (next && NON_MONEY_UNIT_CHARS.includes(next)) continue // 与模式7同一套排除字，否则阿拉伯写法会被误判
     candidates.push({ value: parseFloat(m[1]), unit: false, priority: 0, index: m.index, length: m[0].length })
   }
 
@@ -482,25 +488,30 @@ function extractInstallment(text) {
 // ---------------------------------------------------------------
 function buildNote(text, consumed, categoryMatched) {
   let t = text
-  // 剔除消费掉的片段（金额、账户名等）
-  for (const piece of consumed) {
-    if (!piece) continue
+  // 先剔除已消费片段（金额含「块钱」、账户、时间等），长的先删避免留下残字
+  const pieces = [...new Set(consumed.filter(Boolean))].sort((a, b) => b.length - a.length)
+  for (const piece of pieces) {
     t = t.split(piece).join('')
   }
-  // 剔除停用词（从长到短）
+  // 分类命中词（口语里说出的分类词）不是备注：先把它删掉。
+  // 不同别名各自保留：例如「早餐吃了包子」删掉「早餐」后「包子」仍是备注
+  if (categoryMatched) {
+    t = t.split(categoryMatched).join('')
+  }
+  // 剔除停用词/口头禅（从长到短）
   const sorted = [...noteStopWords].sort((a, b) => b.length - a.length)
   for (const w of sorted) {
     if (w === '了' || w === '的') continue // 避免误删正常内容
     t = t.split(w).join('')
   }
+  // 去掉首尾语气词与标点
+  t = t.replace(/^[\s嗯呃啊哦噢，。,.!?！？]+/, '').replace(/[\s嗯呃啊哦噢，。,.!?！？]+$/, '')
   // 剔除开头动词/残留符号
-  t = t.replace(/^(花了|用了|用|买了|吃了|喝了|付了|付|买|吃|喝|给|交|充|缴|点了|叫了|打车|充值|订了|订|发了|赚了|收到)/, '').trim()
+  t = t.replace(/^(花了|用了|用|买了|吃了|喝了|付了|付|买|吃|喝|给|交|充|缴|点了|叫了|来份|来杯|来碗|来个|来|打车|充值|订了|订|发了|赚了|收到|记了|记)/, '').trim()
   t = t.replace(/^[\s\d.,，。、]+/, '').trim()
-  // 最后移除分类命中词；若移除后为空则保留分类词作为备注（如"吃外卖"→备注"外卖"）
-  if (categoryMatched) {
-    const stripped = t.split(categoryMatched).join('').trim()
-    t = stripped || categoryMatched
-  }
+  // 只剩量词/虚词残渣时不记备注（"点了杯可乐" → 可乐被分类消费后剩"杯"）
+  if (/^[\s个杯碗份瓶袋盒张支根只件套双台部罐包斤克米升本条目位块元]+$/.test(t)) t = ''
+  // 删完之后什么都不剩就不要再把分类词塞回备注（以前 "早饭6块" 会把"早饭"记成备注）
   return t || null
 }
 
@@ -509,7 +520,7 @@ function buildNote(text, consumed, categoryMatched) {
 // ---------------------------------------------------------------
 export function parseVoice(rawText, context = {}) {
   const text = fullToHalf(rawText)
-  const { categories = [], accounts = [], currentType = 'expense' } = context
+  const { categories = [], accounts = [] } = context
 
   // 1. 分期
   const installment = extractInstallment(text)
@@ -523,8 +534,12 @@ export function parseVoice(rawText, context = {}) {
   // 3. 时间
   const time = extractTime(text)
 
-  // 4. 分类
-  const categoryResult = extractCategory(text, categories)
+  // 4. 分类：先走内置口语别名规则；没命中时再用端侧语义模型
+  //    （学习用户历史备注 + 分类名/别名向量，能接住自定义分类名和口语说法）
+  let categoryResult = extractCategory(text, categories)
+  if (!categoryResult) {
+    categoryResult = classifyCategory(text, categories, { transactions: context.transactions || [] })
+  }
 
   // 5. 类型
   const type = extractType(text, categoryResult) || (installment ? 'expense' : null)

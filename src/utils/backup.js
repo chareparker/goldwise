@@ -1,5 +1,6 @@
 import { Filesystem, Directory } from '@capacitor/filesystem';
-import { localDatabaseService } from './localDatabase';
+import { localDatabaseService } from './localDatabase.js';
+import { checkAllFilesAccess } from './allFilesAccess.js';
 
 const fromBase64 = (base64) => {
   const binary = atob(base64.trim());
@@ -14,6 +15,13 @@ class BackupService {
   constructor() {
     this.backupFolder = 'GoldWise';
     this.backupFileName = 'goldwise_backup.json';
+    // 自动备份保留的份数。清空数据前也会先存一份快照，份数太少的话
+    // 用户清空后再录入两笔，那份「清空前快照」就被轮换删掉了。
+    this.maxAutoBackups = 5;
+    // 整库镜像的文件名与落盘节流
+    this.mirrorFileName = 'goldwise_mirror.json';
+    this._mirrorTimer = null;
+    this._pendingMirror = null;
   }
 
   async exportDatabase() {
@@ -54,12 +62,21 @@ class BackupService {
   }
 
   async _exportNative() {
+    // 这三个值在下面 catch 的兜底分支（写 Directory.Data）里同样要用到，
+    // 必须声明在方法作用域，否则兜底分支会抛 ReferenceError 而静默失败
+    let txCount = 0;
+    let totalCount = 0;
+    let base64Data = '';
+    // null = 问不到（非原生端，或装的是没带该插件的旧包），只有明确 false 才算没授权。
+    // 声明在方法作用域，下面的兜底分支要用
+    let allFilesGranted = null;
     try {
+      allFilesGranted = await checkAllFilesAccess();
       const dbData = localDatabaseService.exportData();
       const keys = this._collectLocalStorage();
 
-      const txCount = dbData.transactions ? dbData.transactions.length : 0;
-      const totalCount = Object.values(dbData).reduce((s, a) => Array.isArray(a) ? s + a.length : s, 0);
+      txCount = dbData.transactions ? dbData.transactions.length : 0;
+      totalCount = Object.values(dbData).reduce((s, a) => Array.isArray(a) ? s + a.length : s, 0);
 
       const backup = {
         version: '2.1',
@@ -73,12 +90,18 @@ class BackupService {
       const bytes = new TextEncoder().encode(jsonStr);
       let binary = '';
       bytes.forEach(byte => binary += String.fromCharCode(byte));
-      const base64Data = btoa(binary);
+      base64Data = btoa(binary);
 
       const now = new Date();
       const dateStr = now.toISOString().split('T')[0];
       const timeStr = now.toTimeString().slice(0, 8).replace(/:/g, '-');
       const tsFileName = `goldwise_backup_${dateStr}_${timeStr}.json`;
+
+      // 没有「所有文件访问」权限时公共目录必然写不进去（targetSdk 30+ 系统不再放行），
+      // 直接走下面的私有目录兜底，省一次注定失败的 IO
+      if (allFilesGranted === false) {
+        throw new Error('缺少「所有文件访问」权限，写不进公共 Documents 目录');
+      }
 
       await Filesystem.mkdir({
         path: 'GoldWise',
@@ -95,8 +118,8 @@ class BackupService {
 
       const prevList = JSON.parse(localStorage.getItem('goldwise_backup_files') || '[]');
       prevList.push(tsFileName);
-      if (prevList.length > 2) {
-        const toDelete = prevList.splice(0, prevList.length - 2);
+      if (prevList.length > this.maxAutoBackups) {
+        const toDelete = prevList.splice(0, prevList.length - this.maxAutoBackups);
         for (const fn of toDelete) {
           try {
             await Filesystem.deleteFile({
@@ -128,6 +151,11 @@ class BackupService {
         message: '已备份' + totalCount + '条\nDocuments/GoldWise/'
       };
     } catch (err) {
+      // 兜底：主目录写不进去时，改写到应用私有目录。
+      // 若备份数据本身都没生成出来（base64Data 为空），就不能写个空文件还报"已备份"
+      if (!base64Data) {
+        return { success: false, message: '备份失败: ' + (err.message || '') };
+      }
       try {
         await Filesystem.mkdir({
           path: 'GoldWise',
@@ -139,11 +167,18 @@ class BackupService {
           data: base64Data,
           directory: Directory.Data
         });
+        // 私人目录那份仍然留着（应用内恢复要用），但必须如实告诉用户它导不出去：
+        // 只报「已备份N条」而不提落点，用户会以为 NAS 已经同步到了。
+        // 只有原生端才谈得上「文件管理器看不到」—— 浏览器里没有这个概念，别去弹开权限的窗
+        const onlyInPrivateDir = this.isNativePlatform() && allFilesGranted !== true;
         return {
           success: true,
           count: totalCount,
           recordCount: txCount,
-          message: '已备份' + totalCount + '条\n仅本地'
+          needsAllFilesAccess: onlyInPrivateDir,
+          message: '已备份' + totalCount + '条\n' + (onlyInPrivateDir
+            ? '仅存进应用私有目录，文件管理器/NAS 看不到'
+            : '仅本地')
         };
       } catch (e2) {
         return { success: false, message: '备份失败: ' + (err.message || '') };
@@ -176,7 +211,6 @@ class BackupService {
 
   async _parseBackupContent(text, fileName) {
     if (!text || text.trim().length === 0) {
-      const preview = text ? text.substring(0, 50) : '(空文件)';
       return { success: false, message: '文件内容为空或无效\n文件: ' + fileName };
     }
 
@@ -277,6 +311,153 @@ class BackupService {
       if (key && key !== 'goldwise_data') keys.push({ key, value: localStorage.getItem(key) });
     }
     return keys;
+  }
+
+  isNativePlatform() {
+    return typeof window !== 'undefined' &&
+      typeof window.Capacitor !== 'undefined' &&
+      window.Capacitor.isNativePlatform();
+  }
+
+  /**
+   * 整库镜像：把 localStorage 里那份唯一数据在应用私有目录再放一份。
+   *
+   * 它解决的不是 5MB 天花板（那个由 _doSave 的 4.5MB 拦截兜着），而是
+   * 「磁盘上只有一份、丢了就没了」：WebView 的数据被系统回收、升级 WebView
+   * 导致 localStorage 失效时，还能从这里把整库拉回来。
+   *
+   * 注意它挡不住「清除应用数据」和卸载 —— 那种情况下两个目录一起没。
+   *
+   * 节流 1s：拖拽排序之类会连着写好几次，没必要每次都落一遍文件。
+   * 掉的那一两秒无关紧要，localStorage 才是主库。
+   */
+  scheduleMirror(json) {
+    if (!this.isNativePlatform()) return;
+    this._pendingMirror = json;
+    if (this._mirrorTimer) return;
+    this._mirrorTimer = setTimeout(() => {
+      this._mirrorTimer = null;
+      const payload = this._pendingMirror;
+      this._pendingMirror = null;
+      if (payload) this._writeMirror(payload);
+    }, 1000);
+  }
+
+  async _writeMirror(json) {
+    try {
+      const bytes = new TextEncoder().encode(json);
+      let binary = '';
+      bytes.forEach((byte) => { binary += String.fromCharCode(byte); });
+
+      await Filesystem.mkdir({
+        path: this.backupFolder,
+        directory: Directory.Data,
+        recursive: true
+      }).catch(() => {});
+      await Filesystem.writeFile({
+        path: `${this.backupFolder}/${this.mirrorFileName}`,
+        data: btoa(binary),
+        directory: Directory.Data
+      });
+    } catch (err) {
+      // 镜像写不进去不能影响主流程：localStorage 才是主库，镜像只是另一份
+      console.warn('[Backup] 写入本地镜像失败:', err && err.message);
+    }
+  }
+
+  /**
+   * 读回整库镜像。只在 localStorage 缺失或解析失败时才用。
+   *
+   * @returns {Promise<object|null>} 镜像里的库数据；读不到或不像库数据则返回 null
+   */
+  async loadMirror() {
+    if (!this.isNativePlatform()) return null;
+    try {
+      const res = await Filesystem.readFile({
+        path: `${this.backupFolder}/${this.mirrorFileName}`,
+        directory: Directory.Data
+      });
+      const text = typeof res.data === 'string' ? res.data : await res.data.text();
+      return JSON.parse(fromBase64(text));
+    } catch (err) {
+      return null;
+    }
+  }
+
+  /**
+   * 把一段原始文本原样存进应用私有目录，刻意不走 localStorage。
+   *
+   * 给「库数据解析失败」的兜底用：那种时候往往正是 localStorage 配额满，
+   * 再往 localStorage 里塞一份完整副本大概率失败 —— 而这一步失败就意味着
+   * 唯一副本会被删掉，所以必须有个不吃配额的去处。
+   *
+   * @param {string} text 原始文本
+   * @param {string} prefix 文件名前缀
+   * @returns {Promise<string|null>} 存下来的文件名；存不下来返回 null
+   */
+  async saveRawSnapshot(text, prefix = 'snapshot') {
+    if (!this.isNativePlatform()) return null;
+    try {
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const name = `${prefix}_${stamp}.json`;
+      const bytes = new TextEncoder().encode(text);
+      let binary = '';
+      bytes.forEach((byte) => { binary += String.fromCharCode(byte); });
+
+      await Filesystem.mkdir({
+        path: this.backupFolder,
+        directory: Directory.Data,
+        recursive: true
+      }).catch(() => {});
+      await Filesystem.writeFile({
+        path: `${this.backupFolder}/${name}`,
+        data: btoa(binary),
+        directory: Directory.Data
+      });
+      return name;
+    } catch (err) {
+      console.error('[Backup] 保存原始快照失败:', err);
+      return null;
+    }
+  }
+
+  /**
+   * 从最近一次自动备份恢复。
+   *
+   * 自动备份的文件名记在 localStorage 的 goldwise_latest_backup 里（原先只写不读），
+   * 这里把它接上，用户就不用自己拿系统文件选择器翻到 Documents/GoldWise/。
+   *
+   * @returns {Promise<{success: boolean, count?: number, message: string}>}
+   */
+  async restoreLatestBackup() {
+    const fileName = localStorage.getItem('goldwise_latest_backup');
+    if (!fileName) {
+      return { success: false, message: '还没有自动备份可以恢复' };
+    }
+    if (!this.isNativePlatform()) {
+      return {
+        success: false,
+        message: '浏览器端请用「恢复数据」手动选择备份文件\n最近的自动备份是：' + fileName
+      };
+    }
+
+    let content = null;
+    // 导出时先写 Documents，写不进去才降级到应用私有目录，所以两个都要试
+    for (const directory of [Directory.Documents, Directory.Data]) {
+      try {
+        const res = await Filesystem.readFile({
+          path: `${this.backupFolder}/${fileName}`,
+          directory
+        });
+        content = typeof res.data === 'string' ? res.data : await res.data.text();
+        break;
+      } catch (e) { /* 换下一个目录继续试 */ }
+    }
+
+    if (!content) {
+      return { success: false, message: '找不到备份文件：' + fileName };
+    }
+    return await this._parseBackupContent(content, fileName);
   }
 }
 

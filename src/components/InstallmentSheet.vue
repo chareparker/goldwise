@@ -96,6 +96,7 @@
 import { ref, computed, watch } from 'vue'
 import dayjs from 'dayjs'
 import { createInstallment, buildSchedule } from '../services/installmentService'
+import { useUiStore } from '../stores/ui'
 import { getIconByKey, defaultIcon } from '../utils/icons'
 import CategoryPicker from './CategoryPicker.vue'
 import AccountPicker from './AccountPicker.vue'
@@ -113,6 +114,7 @@ const props = defineProps({
   isFromVoice: { type: Boolean, default: false }
 })
 const emit = defineEmits(['update:show', 'created'])
+const ui = useUiStore()
 
 const showCategoryPicker = ref(false)
 const showAccountPicker = ref(false)
@@ -229,7 +231,7 @@ const onConfirm = async () => {
     emit('update:show', false)
     emit('created', { periods: form.value.periods, total: total.value })
   } catch (e) {
-    if (window.$toast) window.$toast('创建失败: ' + (e.message || ''), 'error')
+    ui.showToast('创建失败: ' + (e.message || ''), 'error')
   }
 }
 </script>

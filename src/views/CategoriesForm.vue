@@ -1,7 +1,11 @@
 <template>
   <div class="form-page">
     <div class="page-header">
-      <button type="button" class="back-btn" @pointerdown.prevent.stop="$router.replace({ path: '/categories', query: { type: form.type } })">←</button>
+      <button type="button" class="back-btn" aria-label="返回" @pointerdown.prevent.stop="leaveForm">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M15 18L9 12L15 6"/>
+        </svg>
+      </button>
       <span class="page-title">{{ isEditing ? '编辑分类' : '添加分类' }}</span>
       <div class="header-spacer"></div>
     </div>
@@ -106,7 +110,7 @@
       <div class="form-actions">
         <button v-if="isEditing" type="button" class="btn btn-danger-text" @click="deleteCategory()">删除分类</button>
         <div class="form-actions-right">
-          <button type="button" class="btn btn-tonal" @pointerdown.prevent.stop="$router.replace({ path: '/categories', query: { type: form.type } })">取消</button>
+          <button type="button" class="btn btn-tonal" @pointerdown.prevent.stop="leaveForm">取消</button>
           <button type="button" class="btn btn-primary" @pointerdown.prevent.stop="saveCategory">保存</button>
         </div>
       </div>
@@ -179,8 +183,9 @@
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import request from '../utils/request'
-import { getIconList, getIconByKey } from '../utils/icons'
+import { getIconList } from '../utils/icons'
 import { useToast } from '../composables/useToast'
+import { useUiStore } from '../stores/ui'
 import { CanvasCropper } from '../utils/CanvasCropper'
 
 const router = useRouter()
@@ -366,7 +371,7 @@ const saveCategory = async () => {
     }
 
     showToast(isEditing.value ? '修改成功' : '添加成功', 'success')
-    router.replace({ path: '/categories', query: { type: form.type } })
+    leaveForm()
   } catch (error) {
     showToast(error.response?.data?.error || '保存失败', 'error')
   }
@@ -385,7 +390,7 @@ const confirmDeleteCategory = async () => {
     await request.delete(`/categories/${editingId.value}`)
     showToast('删除成功', 'success')
     showDeleteConfirm.value = false
-    router.replace({ path: '/categories', query: { type: form.type } })
+    leaveForm()
   } catch (error) {
     showToast(error.response?.data?.error || '删除失败', 'error')
   }
@@ -395,32 +400,42 @@ const cancelDeleteCategory = () => {
   showDeleteConfirm.value = false
 }
 
+const ui = useUiStore()
+
+// 用户主动离开表单页（保存/取消/返回）时，先解掉列表页点"+"留下的导航锁。
+// 不解的话，在 800ms 内提交会被 router 守卫拦下：数据写了、toast 也报了成功，
+// 页面却停在表单页。
+const leaveForm = () => {
+  ui.unlockNavigation()
+  router.replace({ path: '/categories', query: { type: form.value.type } })
+}
+
 onMounted(() => {
   fetchCategories()
 
-  const parentId = window.__categoryParentId
-  if (parentId !== null && parentId !== undefined) {
-    form.value.parent_id = parentId
-    form.value.type = window.__categoryType || 'expense'
-    window.__categoryParentId = null
-    window.__categoryType = null
-  }
-
-  const editData = window.__editCategoryData
-  if (editData) {
-    isEditing.value = true
-    editingId.value = typeof editData.id === 'number' ? editData.id : parseInt(editData.id)
-    iconSource.value = editData.custom_icon ? 'custom' : 'preset'
-    form.value = {
-      name: editData.name,
-      type: editData.type,
-      parent_id: editData.parent_id,
-      icon: editData.icon || 'other',
-      custom_icon: editData.custom_icon || '',
-      color: editData.color,
-      sort_order: editData.sort_order ?? 0
+  const params = ui.consumeCategoryFormParams()
+  if (params) {
+    // 从分类列表页"添加子分类"进来时带上的父级与收支类型
+    if (params.parentId !== null && params.parentId !== undefined) {
+      form.value.parent_id = params.parentId
+      form.value.type = params.type || 'expense'
     }
-    window.__editCategoryData = null
+
+    const editData = params.editData
+    if (editData) {
+      isEditing.value = true
+      editingId.value = typeof editData.id === 'number' ? editData.id : parseInt(editData.id)
+      iconSource.value = editData.custom_icon ? 'custom' : 'preset'
+      form.value = {
+        name: editData.name,
+        type: editData.type,
+        parent_id: editData.parent_id,
+        icon: editData.icon || 'other',
+        custom_icon: editData.custom_icon || '',
+        color: editData.color,
+        sort_order: editData.sort_order ?? 0
+      }
+    }
   }
 })
 
@@ -445,8 +460,10 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px;
-  padding-top: calc(16px + env(safe-area-inset-top, 33px));
+  padding: 8px 10px;
+  padding-top: calc(8px + env(safe-area-inset-top, 33px));
+  min-height: 56px;
+  box-sizing: border-box;
   border-bottom: 1px solid var(--border-color);
   background-color: var(--bg-secondary);
   position: sticky;
@@ -455,27 +472,31 @@ onUnmounted(() => {
 }
 
 .back-btn {
-  width: 48px;
-  height: 48px;
+  width: 40px;
+  height: 40px;
   border: none;
   background: transparent;
   color: var(--text-primary);
-  font-size: 24px;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 50%;
+  border-radius: 8px;
   touch-action: manipulation;
 }
 
+.back-btn svg {
+  width: 24px;
+  height: 24px;
+}
+
 .header-spacer {
-  width: 48px;
+  width: 40px;
 }
 
 .page-title {
-  font-size: 22px;
-  font-weight: 400;
+  font-size: 18px;
+  font-weight: 600;
   color: var(--text-primary);
 }
 
@@ -735,13 +756,13 @@ onUnmounted(() => {
 
 .btn {
   flex: none;
-  padding: 0 24px;
+  padding: 0 22px;
   border: none;
-  border-radius: 8px;
-  font-size: 14px;
-  font-weight: 500;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 600;
   cursor: pointer;
-  min-height: 40px;
+  min-height: 46px;
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
@@ -892,6 +913,20 @@ onUnmounted(() => {
   justify-content: flex-end;
   padding: 12px 20px;
   border-top: 1px solid var(--border-color);
+}
+
+/* 删除确认弹窗：两个按钮等分整行，和弹窗宽度成比例 */
+.delete-confirm-modal .modal-footer {
+  gap: 12px;
+  padding: 16px 20px 20px;
+}
+
+.delete-confirm-modal .modal-footer .btn {
+  flex: 1 1 0;
+  min-height: 48px;
+  padding: 0 16px;
+  font-size: 16px;
+  border-radius: 12px;
 }
 
 .slide-up-enter-active,

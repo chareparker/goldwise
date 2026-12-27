@@ -12,10 +12,6 @@
       <!-- 有数据时显示 -->
       <div v-if="hasData" class="overview-grid">
         <div class="overview-item">
-          <span class="overview-label">总负债</span>
-          <span class="overview-value">¥{{ formatNumber(statistics.overview?.total_liabilities) }}</span>
-        </div>
-        <div class="overview-item">
           <span class="overview-label">总收入</span>
           <span class="overview-value amount-income">¥{{ formatNumber(statistics.overview?.total_income) }}</span>
         </div>
@@ -28,6 +24,10 @@
           <span class="overview-value" :class="(statistics.overview?.balance || 0) >= 0 ? 'amount-income' : 'amount-expense'">
             ¥{{ formatNumber(statistics.overview?.balance) }}
           </span>
+        </div>
+        <div class="overview-item">
+          <span class="overview-label">总负债</span>
+          <span class="overview-value">¥{{ formatNumber(statistics.overview?.total_liabilities) }}</span>
         </div>
       </div>
       <!-- 无数据时显示 -->
@@ -167,6 +167,7 @@
     <div class="chart-card">
       <div class="chart-header">
         <span class="chart-title">月度趋势</span>
+        <span v-if="cycleHint" class="chart-hint">{{ cycleHint }}</span>
       </div>
       <!-- 有数据时显示 -->
       <div v-if="hasTrendData" class="chart-wrapper trend-chart">
@@ -202,11 +203,36 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import * as echarts from 'echarts'
+// 按需引入 ECharts：只注册统计页真正用到的图表与组件，避免打进整包
+import * as echarts from 'echarts/core'
+import { PieChart, LineChart } from 'echarts/charts'
+import {
+  TooltipComponent,
+  LegendComponent,
+  GridComponent,
+  DataZoomComponent,
+  MarkLineComponent,
+  AxisPointerComponent
+} from 'echarts/components'
+import { CanvasRenderer } from 'echarts/renderers'
 import request from '../utils/request'
 import dayjs from 'dayjs'
 import { useAppStore } from '../stores/app'
+import { getCycleRange } from '../utils/billingCycle'
 import DateRangeSheet from '../components/DateRangeSheet.vue'
+
+// 注册统计页用到的图表与组件（饼图 / 折线图 + 提示框、图例、坐标轴、缩放、标线）
+echarts.use([
+  PieChart,
+  LineChart,
+  TooltipComponent,
+  LegendComponent,
+  GridComponent,
+  DataZoomComponent,
+  MarkLineComponent,
+  AxisPointerComponent,
+  CanvasRenderer
+])
 
 const appStore = useAppStore()
 
@@ -220,13 +246,9 @@ const formatDate = (d) => dayjs(d).format('YYYY-MM-DD')
 
 // 默认查询范围：设置了账期起始日就按当前账期，否则按当前自然月
 const getDefaultRange = () => {
-  const day = getCycleStartDay()
-  const now = dayjs()
-  if (day > 1) {
-    const start = now.date() >= day ? now.date(day) : now.subtract(1, 'month').date(day)
-    return { start: formatDate(start), end: formatDate(start.add(1, 'month').subtract(1, 'day')) }
-  }
-  return { start: formatDate(now.startOf('month')), end: formatDate(now.endOf('month')) }
+  const cycleStartDay = getCycleStartDay()
+  const range = getCycleRange(formatDate(dayjs()), cycleStartDay)
+  return { start: range.start, end: range.end }
 }
 
 const defaultRange = getDefaultRange()
@@ -281,25 +303,25 @@ const hasCategoryData = computed(() => {
   return level1Categories.value.length > 0
 })
 
-// 是否有趋势数据
+// 是否有趋势数据：账期补齐后横轴一定有 12 个点，全是 0 时仍然按「暂无数据」处理
 const hasTrendData = computed(() => {
   const monthlyTrend = statistics.value?.monthlyTrend || []
-  return monthlyTrend.length > 1
+  return monthlyTrend.length > 1 &&
+    monthlyTrend.some(item => (parseFloat(item.income) || 0) !== 0 || (parseFloat(item.expense) || 0) !== 0)
+})
+
+// 趋势图标题旁的账期提示，避免用户误以为横轴还是自然月
+const cycleHint = computed(() => {
+  const day = getCycleStartDay()
+  if (day === 1) return ''
+  return `按账期 ${day}日 ~ 次月${day - 1}日`
 })
 
 // 一级分类数据 - 从二级分类的 parent_id 推断一级分类
 const level1Categories = computed(() => {
   if (!statistics.value.categories || statistics.value.categories.length === 0) {
-    console.log('统计数据为空')
     return []
   }
-  console.log('所有分类数据:', statistics.value.categories.map(c => ({
-    id: c.id,
-    name: c.name,
-    type: c.type,
-    parent_id: c.parent_id,
-    total: c.total
-  })))
   
   // 获取一级分类名称映射 - 从统计数据中直接获取一级分类
   const parentNameMap = {}
@@ -322,7 +344,6 @@ const level1Categories = computed(() => {
     }
   })
   
-  console.log('一级分类名称映射:', parentNameMap)
   
   // 按一级分类汇总金额
   const parentMap = new Map()
@@ -343,7 +364,6 @@ const level1Categories = computed(() => {
   })
   
   const result = Array.from(parentMap.values())
-  console.log('一级分类汇总结果:', result)
   return result
 })
 
@@ -433,25 +453,18 @@ const fetchStatistics = async () => {
   try {
     const params = {
       start_date: rangeStart.value,
-      end_date: rangeEnd.value
+      end_date: rangeEnd.value,
+      // 趋势图要按同一个账期分桶，不传这个参数就退回自然月（旧行为）
+      cycle_start_day: getCycleStartDay()
     }
     
-    console.log('fetchStatistics params:', params)
     
     const res = await request.get('/statistics', { params })
-    console.log('=== Statistics.vue 收到响应 ===')
-    console.log('res:', res)
-    console.log('res.monthlyTrend:', res?.monthlyTrend)
-    console.log('res.overview:', res?.overview)
-    console.log('res.income:', res?.income)
-    console.log('res.expense:', res?.expense)
     statistics.value = res
-    console.log('statistics.value 已设置:', statistics.value)
     
     // 获取所有分类用于显示一级分类名称
     const categoriesRes = await request.get('/categories', { params: { type: categoryType.value } })
     allCategories.value = categoriesRes
-    console.log('获取到所有分类:', allCategories.value)
     
     // 默认选中第一个一级分类
     if (level1Categories.value.length > 0) {
@@ -471,9 +484,6 @@ const fetchStatistics = async () => {
 }
 
 const initCharts = () => {
-  console.log('开始初始化图表')
-  console.log('statistics:', statistics.value)
-  console.log('monthlyTrend:', statistics.value?.monthlyTrend)
   
   // 延时确保 DOM 已经渲染
   setTimeout(() => {
@@ -492,10 +502,6 @@ const initPieChartLevel1 = () => {
   
   pieChartLevel1Instance = echarts.init(pieChartLevel1.value)
   
-  console.log('=== 初始化一级分类饼图 ===')
-  console.log('level1Categories.value:', level1Categories.value)
-  console.log('categoryType.value:', categoryType.value)
-  console.log('statistics.value.categories:', statistics.value.categories)
   
   const data = level1Categories.value.map((item) => ({
     name: item.name,
@@ -503,17 +509,12 @@ const initPieChartLevel1 = () => {
     itemStyle: { color: item.color || getColor(level1Categories.value.indexOf(item)) }
   }))
   
-  console.log('饼图 data:', data)
   
   // 如果没有数据，显示空占位
   if (data.length === 0) {
-    console.log('一级分类饼图无数据')
     pieChartLevel1Instance.clear()
     return
   }
-  
-  // 获取当前主题文字颜色
-  const textColor = document.documentElement.getAttribute('data-theme') === 'dark' ? '#E5E7EB' : '#1F2937'
   
   const option = {
     grid: {
@@ -578,9 +579,6 @@ const initPieChartLevel2 = () => {
     pieChartLevel2Instance.clear()
     return
   }
-  
-  // 获取当前主题文字颜色
-  const textColor = document.documentElement.getAttribute('data-theme') === 'dark' ? '#E5E7EB' : '#1F2937'
   
   const option = {
     grid: {
@@ -698,31 +696,31 @@ const initLineChart = () => {
   lineChartInstance = echarts.init(lineChart.value)
   
   const trend = statistics.value.monthlyTrend || []
-  console.log('月度趋势数据:', trend)
   
   if (trend.length === 0) {
-    console.log('月度趋势数据为空')
     lineChartInstance.clear()
     return
   }
   
   const months = trend.map(item => item.month)
+  // 账期模式下横轴用「月/日」（11/11）避免和自然月混淆，自然月仍显示「月」
+  const axisLabels = trend.map(item => item.label || item.month.slice(5))
   const income = trend.map(item => Math.round((parseFloat(item.income) || 0) * 100) / 100)
   const expense = trend.map(item => Math.round((parseFloat(item.expense) || 0) * 100) / 100)
   const balance = trend.map(item => Math.round((parseFloat(item.balance) || 0) * 100) / 100)
   
-  console.log('月份:', months)
-  console.log('收入:', income)
-  console.log('支出:', expense)
-  console.log('结余:', balance)
   
-  // 在趋势图上标出「本月」（今天所在的自然月），落在横轴范围内才画
-  // 旧逻辑要求「选中范围的首尾落在同一个自然月」，可账期默认就跨两个自然月
-  // （例如 09/11 ~ 10/10），这个条件永远不成立，黄线所以一直不显示
-  const currentMonth = dayjs().format('YYYY-MM')
-  const currentIndex = months.indexOf(currentMonth)
-  console.log('本月:', currentMonth)
-  console.log('本月在横轴中的索引:', currentIndex)
+  // 在趋势图上标出「本期」：找出包含今天的那一个账期。
+  // 旧逻辑拿 dayjs().format('YYYY-MM') 去横向匹配自然月，账期跨两个自然月，
+  // 这个条件永远不成立，黄线所以一直不显示
+  const todayValue = dayjs().format('YYYY-MM-DD')
+  const currentIndex = trend.findIndex(item => item.start && item.end && todayValue >= item.start && todayValue <= item.end)
+  const isCycleMode = statistics.value?.cycleStartDay > 1
+  
+  const formatTooltipAmount = (value) => {
+    const num = Math.abs(parseFloat(value) || 0)
+    return num.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  }
   
   // 获取当前主题颜色
   const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
@@ -739,6 +737,20 @@ const initLineChart = () => {
     tooltip: {
       trigger: 'axis',
       confine: true,
+      // 横轴只有一个「11/11」，光看标签分不清这个点统计的是哪一段，
+      // 提示框里补上完整账期区间
+      formatter: (items) => {
+        if (!Array.isArray(items) || items.length === 0) return ''
+        const item = trend[items[0].dataIndex]
+        if (!item) return ''
+        const title = item.start && item.end
+          ? `${item.start.slice(5).replace('-', '/')} ~ ${item.end.slice(5).replace('-', '/')}`
+          : item.month
+        const rows = items.map(entry =>
+          `${entry.marker}${entry.seriesName} ¥${formatTooltipAmount(entry.value)}`
+        ).join('<br/>')
+        return `${title}<br/>${rows}`
+      },
       backgroundColor: isDark ? 'rgba(30, 41, 59, 0.9)' : 'rgba(255, 255, 255, 0.95)',
       borderColor: isDark ? 'rgba(255, 255, 255, 0.1)' : '#E5E7EB',
       textStyle: {
@@ -810,15 +822,13 @@ const initLineChart = () => {
     ] : [],
     xAxis: {
       type: 'category',
-      data: months,
+      data: axisLabels,
       axisLabel: {
         fontSize: 11,
         color: textColor,
         interval: showTrendZoom ? 'auto' : 0,
         rotate: months.length > 6 ? 45 : 0,
-        formatter: (value) => {
-          return value.substring(5)
-        }
+        formatter: (value) => value
       },
       axisLine: {
         show: true,
@@ -838,10 +848,10 @@ const initLineChart = () => {
         color: textColor,
         formatter: (value) => {
           const absValue = Math.abs(value)
-          if (absValue >= 1000000) {
-            return (value / 10000).toFixed(0) + 'w'
-          } else if (absValue >= 10000) {
-            return (value / 10000).toFixed(0) + 'w'
+          if (absValue >= 10000) {
+            // 纵轴用中文单位「万」，之前 10000 被显示成 1w 与 8k 混排
+            const wan = value / 10000
+            return (Number.isInteger(wan) ? wan.toFixed(0) : wan.toFixed(1)) + '万'
           } else if (absValue >= 1000) {
             return (value / 1000).toFixed(0) + 'k'
           } else {
@@ -898,9 +908,8 @@ const initLineChart = () => {
     ]
   }
   
-  // 本月落在横轴范围内时，在对应月份上画一条竖直虚线并在顶端标注「本月」
-  console.log('=== 本月标记检查 ===')
-  console.log('currentIndex:', currentIndex, 'months:', months)
+  // 今天落在横轴范围内时，在对应账期上画一条竖直虚线并在顶端标注「本期」
+  const markerText = isCycleMode ? '本期' : '本月'
 
   if (currentIndex >= 0) {
     // 用一条独立的空数据系列承载 markLine：图例只列了收入/支出/结余，
@@ -909,7 +918,7 @@ const initLineChart = () => {
     // 亮黄在浅色底上几乎看不见，浅色主题换成深琥珀
     const markerColor = isDark ? '#FCD34D' : '#B45309'
     option.series.push({
-      name: '本月',
+      name: markerText,
       type: 'line',
       data: [],
       markLine: {
@@ -924,9 +933,9 @@ const initLineChart = () => {
         },
         label: {
           show: true,
-          formatter: '本月',
+          formatter: markerText,
           position: 'end', // 竖线的顶端
-          // 本月正好是横轴最后一格时，标签往左让开，否则右半边会被图表边界切掉
+          // 本期正好是横轴最后一格时，标签往左让开，否则右半边会被图表边界切掉
           offset: isLastMonth ? [-13, 0] : [0, 0],
           distance: 6,
           color: markerColor,
@@ -940,7 +949,6 @@ const initLineChart = () => {
     })
   }
   
-  console.log('最终 series 数量:', option.series.length)
   lineChartInstance.setOption(option, true)
   // 单指平移的手势要跟着这次渲染的状态更新（可缩放时才接管）
   trendZoomEnabled = showTrendZoom
@@ -949,11 +957,9 @@ const initLineChart = () => {
     end: 100
   }
   bindTrendPan()
-  console.log('setOption 完成')
 }
 
 const handleDataImported = (event) => {
-  console.log('统计页面收到数据导入事件:', event.detail)
   fetchStatistics()
 }
 
@@ -1374,6 +1380,19 @@ onUnmounted(() => {
 .chart-title {
   font-size: 16px;
   font-weight: 500;
+}
+
+/* 趋势图标题旁的账期说明：字号压小、不抢标题，窄屏时可折行 */
+.chart-hint {
+  flex: 1;
+  min-width: 0;
+  margin-left: 8px;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-muted);
+  text-align: right;
+  line-height: 1.35;
+  word-break: break-word;
 }
 
 .chart-controls {

@@ -105,7 +105,7 @@ export const categoryMapping = {
  * 配置验证函数
  * 检查每个映射项是否包含必需的字段（parent、child、icon）
  */
-export const validateCategoryMapping = () => {
+const validateCategoryMapping = () => {
   const requiredFields = ['parent', 'child', 'icon']
   const errors = []
   

@@ -122,7 +122,3 @@ export async function removeInstallment(groupId) {
   saveGroups(groups.filter((g) => g.id !== groupId))
   return true
 }
-
-export function getInstallmentById(groupId) {
-  return loadGroups().find((g) => g.id === groupId) || null
-}

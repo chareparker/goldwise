@@ -5,10 +5,12 @@
  * 运行: cd frontend && node tests/integration-test.js
  */
 
-import { testDatabaseService } from '../src/utils/testDatabase.js'
-import { testRequest } from '../src/utils/testRequest.js'
+// 必须放在最前：Node 下垫好内存 localStorage/window，下面的模块才能用真实数据库
+import './env.js'
+import { localDatabaseService } from '../src/utils/localDatabase.js'
+import { request as testRequest } from '../src/utils/request.js'
 
-const db = testDatabaseService
+const db = localDatabaseService
 const api = testRequest
 
 let pass = 0, fail = 0
@@ -184,6 +186,58 @@ async function main() {
   await api.delete('/categories/' + tCat.id)
   await api.delete('/accounts/' + tAcct.id)
 
+  // ── 8. SQL 分派：不认识的语句必须报错，不能静默返回空 ──
+  // query()/execute() 是靠正则匹配 SQL 字符串分派的。以前匹配不上时安静地返回
+  // 空数组 / 0 行，界面表现成「没有数据」而没有任何报错，用户会以为账目丢了。
+  // 这里锁住「宁可吵，不要哑」这个行为。
+  // 复杂形状（分类统计 JOIN、月度趋势、收支合计）由上面 7.2 的 /statistics 端到端覆盖。
+  console.log('\n── 8. SQL 分派 ──')
+  const expectThrow = async (label, fn) => {
+    try {
+      await fn()
+      assert(label, false, '应当抛错，但正常返回了')
+    } catch (e) {
+      assert(label, String(e.message || e).includes('不支持的 SQL'), '错误信息不对: ' + e.message)
+    }
+  }
+
+  await expectThrow('8.1 未知 SELECT 抛错', () => db.query('SELECT * FROM installments'))
+  await expectThrow('8.2 未知 INSERT 抛错', () => db.execute('INSERT INTO installments (x) VALUES (?)', [1]))
+  await expectThrow('8.3 未知 UPDATE 抛错', () => db.execute('UPDATE installments SET x = ? WHERE id = ?', [1, 1]))
+  await expectThrow('8.4 未知 DELETE 抛错', () => db.execute('DELETE FROM installments WHERE id = ?', [1]))
+  await expectThrow('8.5 UPDATE transactions 无 WHERE id = ? 抛错',
+    () => db.execute('UPDATE transactions SET amount = ? WHERE category_id = ?', [1, 1]))
+
+  const supportedShapes = [
+    ['SELECT * FROM categories ORDER BY sort_order, id'],
+    ['SELECT * FROM categories WHERE id = ?', [1]],
+    ['SELECT * FROM categories WHERE type = ? AND parent_id IS NULL ORDER BY sort_order ASC', ['expense']],
+    ['SELECT * FROM categories WHERE parent_id = ? ORDER BY sort_order ASC', [1]],
+    ['SELECT * FROM accounts ORDER BY sort_order, id'],
+    ['SELECT * FROM accounts WHERE id = ?', [1]],
+    ['SELECT * FROM transactions'],
+    ['SELECT * FROM transactions WHERE id = ?', [1]],
+    ['SELECT * FROM transactions WHERE type = ? ORDER BY datetime DESC LIMIT ? OFFSET ?', ['expense', 10, 0]],
+    ["SELECT * FROM transactions WHERE strftime('%Y-%m', datetime) = ? ORDER BY datetime DESC", ['2026-05']],
+    ["SELECT * FROM transactions WHERE strftime('%Y', datetime) = ? ORDER BY datetime DESC", ['2026']],
+    ['SELECT * FROM transactions WHERE category_id IS NULL ORDER BY datetime DESC'],
+    ['SELECT * FROM transactions WHERE category_id IN (?, ?) ORDER BY datetime DESC', [1, 2]],
+    ['SELECT * FROM transactions WHERE account_id = ? ORDER BY datetime DESC', [1]],
+    ['SELECT * FROM transactions WHERE datetime BETWEEN ? AND ? ORDER BY datetime DESC',
+      ['2026-01-01', '2026-12-31']],
+    ['SELECT * FROM transactions WHERE (note LIKE ? OR category_name LIKE ? OR account_name LIKE ? OR CAST(amount AS TEXT) LIKE ?) ORDER BY datetime DESC',
+      ['%a%', '%a%', '%a%', '%a%']]
+  ]
+  for (const [sql, params] of supportedShapes) {
+    const label = '8.6 支持 ' + sql.slice(0, 46) + (sql.length > 46 ? '…' : '')
+    try {
+      const result = await db.query(sql, params)
+      assert(label, result && Array.isArray(result.values), '未返回 values')
+    } catch (e) {
+      assert(label, false, e.message)
+    }
+  }
+
   console.log('\n========================================')
   console.log('测试结果: ' + pass + ' 通过 / ' + (pass + fail) + ' 总计')
   if (fail === 0) console.log('状态: 全部通过!')
@@ -200,6 +254,9 @@ async function main() {
   if (fail === 0 && pass >= 25) {
     console.log('\n✓ 所有核心功能测试通过，软件可正式使用。')
   }
+
+  // 让调用方（run-all-tests.js / CI）能拿到正确的退出码
+  if (fail > 0) process.exitCode = 1
 }
 
 main().catch(err => {

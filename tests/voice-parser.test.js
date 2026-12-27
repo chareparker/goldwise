@@ -108,7 +108,8 @@ console.log('\n[用例6] 昨天中午吃外卖花了三十')
   check('分类=早午晚餐', r.category && r.category.name === '早午晚餐')
   check('时间 昨天', r.time && r.time.dateOffset === -1)
   check('时间 中午', r.time && r.time.timeOfDay === '12:00')
-  check('备注=外卖', r.note === '外卖')
+  // 口语里的分类词不再塞进备注（以前会把"外卖"记成备注）
+  check('备注不残留分类词', r.note === null)
 }
 
 console.log('\n[用例7] 工资发了八千')
@@ -194,6 +195,85 @@ console.log('\n[用例14] 角分连读 + 「幺/妖」读法（实机反馈）')
   check('幺零幺元 金额=101', parseVoice('幺零幺元午饭', ctx).amount === 101)
   check('一零一元 金额=101', parseVoice('一零一元午饭', ctx).amount === 101)
   check('两千零二十六块 仍是 2026', parseVoice('数码装备两千零二十六块', ctx).amount === 2026)
+}
+
+console.log('\n[用例15] 日期/钟点/量词不能当金额（阿拉伯写法与中文写法要一致）')
+{
+  // 只说了日期，没说金额
+  check('24号交房租 不产生金额', parseVoice('24号交房租', ctx).amount === null)
+  check('二十四号交房租 不产生金额', parseVoice('二十四号交房租', ctx).amount === null)
+  check('今天12点吃饭 不产生金额', parseVoice('今天12点吃饭', ctx).amount === null)
+  check('今天十二点吃饭 不产生金额', parseVoice('今天十二点吃饭', ctx).amount === null)
+  check('2026年1月1日买菜 不产生金额', parseVoice('2026年1月1日买菜', ctx).amount === null)
+  // 只说了数量，没说价钱
+  check('买了3斤排骨 不产生金额', parseVoice('买了3斤排骨', ctx).amount === null)
+  check('买了三斤排骨 不产生金额', parseVoice('买了三斤排骨', ctx).amount === null)
+  // 真金额不能被一起排除掉
+  check('24号交房租300块 金额=300', parseVoice('24号交房租300块', ctx).amount === 300)
+  check('充了50话费 金额=50', parseVoice('充了50话费', ctx).amount === 50)
+  check('花了30 金额=30', parseVoice('花了30', ctx).amount === 30)
+  check('买了3件衣服一共200块 金额=200', parseVoice('买了3件衣服一共200块', ctx).amount === 200)
+  check('今天12点吃饭 时间 12:00', parseVoice('今天12点吃饭', ctx).time.timeOfDay === '12:00')
+}
+
+console.log('\n[用例16] 实机反馈：块钱、口头禅、分类词不能落进备注')
+{
+  const r1 = parseVoice('比如早午晚餐6块钱', ctx)
+  check('比如早午晚餐6块钱 金额=6', r1.amount === 6)
+  check('分类=早午晚餐', r1.category && r1.category.name === '早午晚餐')
+  check('备注不残留"比如/钱"', r1.note === null)
+  check('filled 不含 note', !r1.filled.includes('note'))
+
+  const r2 = parseVoice('早饭6块', ctx)
+  check('早饭6块 金额=6', r2.amount === 6)
+  check('分类=早午晚餐', r2.category && r2.category.name === '早午晚餐')
+  check('备注不再记"早饭"', r2.note === null)
+
+  const r3 = parseVoice('早饭包子6块钱', ctx)
+  check('早饭包子6块钱 金额=6', r3.amount === 6)
+  check('备注只留"包子"', r3.note === '包子')
+
+  const r4 = parseVoice('早饭什么什么', ctx)
+  check('分类=早午晚餐', r4.category && r4.category.name === '早午晚餐')
+  check('备注不含"早饭"', r4.note === '什么什么')
+
+  const r5 = parseVoice('中午吃饭6块钱', ctx)
+  check('中午吃饭6块钱 金额=6', r5.amount === 6)
+  check('分类=早午晚餐', r5.category && r5.category.name === '早午晚餐')
+  check('备注不残留"饭/钱"', r5.note === null)
+}
+
+console.log('\n[用例17] 本地语义模型：自定义分类名也能靠历史备注学出来')
+{
+  const customCategories = [
+    { id: 100, name: '我的餐饮', type: 'expense', parent_id: null },
+    { id: 101, name: '干饭开销', type: 'expense', parent_id: 100 },
+    { id: 102, name: '零食铺', type: 'expense', parent_id: 100 }
+  ]
+  const history = [
+    { id: 1, category_id: 101, type: 'expense', amount: 12, note: '早饭', datetime: '2026-12-01 08:00:00' },
+    { id: 2, category_id: 101, type: 'expense', amount: 18, note: '螺蛳粉', datetime: '2026-12-02 12:00:00' },
+    { id: 4, category_id: 102, type: 'expense', amount: 9, note: '可乐', datetime: '2026-12-04 12:00:00' }
+  ]
+  const customCtx = { categories: customCategories, accounts, transactions: history }
+
+  const r1 = parseVoice('早饭加个鸡蛋八块钱', customCtx)
+  check('早饭加个鸡蛋 金额=8', r1.amount === 8)
+  check('分类=干饭开销（语义模型）', r1.category && r1.category.name === '干饭开销')
+  check('备注=加个鸡蛋（不包含分类词）', r1.note === '加个鸡蛋')
+
+  const r2 = parseVoice('来份螺蛳粉十五块', customCtx)
+  check('螺蛳粉 金额=15', r2.amount === 15)
+  check('分类=干饭开销', r2.category && r2.category.name === '干饭开销')
+  check('备注不残留分类词', r2.note === null)
+
+  const r3 = parseVoice('点了杯可乐五块钱', customCtx)
+  check('可乐 金额=5', r3.amount === 5)
+  check('分类=零食铺', r3.category && r3.category.name === '零食铺')
+  check('备注不残留量词残渣', r3.note === null)
+
+  const r4 = parseVoice('今天天气不错', customCtx)
+  check('普通闲聊不会误分类', r4.category === null)
 }
 
 console.log(`\n结果: ${pass} 通过, ${fail} 失败`)

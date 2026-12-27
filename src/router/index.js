@@ -1,4 +1,5 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
+import { useUiStore } from '../stores/ui'
 
 const routes = [
   {
@@ -90,13 +91,10 @@ const router = createRouter({
 // 全局导航守卫：弹窗打开时阻止意外跳转 + 导航锁拦截
 const formPages = ['/accounts/add', '/accounts/edit', '/categories/add', '/categories/edit']
 router.beforeEach((to, from) => {
-  if (window.__navLocked) {
+  if (useUiStore().navLocked) {
     if (formPages.includes(to.path)) {
       return true
     }
-    return false
-  }
-  if (window.__modalOpen) {
     return false
   }
   const openOverlay = document.querySelector('.modal-overlay, .picker-overlay, .delete-confirm-overlay')

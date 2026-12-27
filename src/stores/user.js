@@ -16,7 +16,6 @@ export const useUserStore = defineStore('user', () => {
   // Actions - 简化
   const logout = () => {
     // 安卓版本不支持登出
-    console.log('安卓版本使用系统应用锁，不支持登出功能')
   }
 
   return {

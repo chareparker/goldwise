@@ -1,96 +1,63 @@
-/**
- * Playwright 测试配置文件
- * 
- * 配置 E2E 测试的运行参数
- */
-
 import { defineConfig, devices } from '@playwright/test'
 
+/**
+ * 存金有道 E2E 测试配置
+ *
+ * 关键点（之前配置错的几处，别再改回去）：
+ * 1. dev server 端口是 vite.config.js 里的 15173，不是 Vite 默认的 5173；
+ *    应用又是 hash 路由，所以页面地址形如 http://localhost:15173/#/record
+ * 2. testMatch 只匹配 *.spec.js。tests/ 下另有一批 node 断言脚本（*.test.js，
+ *    由 run-all-tests.js 用 node 直接跑），它们不是 Playwright 用例，
+ *    被匹配进来会当成浏览器测试执行并报错
+ * 3. webServer 打开，Playwright 会自己拉起 dev server；本地已经在跑 dev
+ *    就直接复用，不用手动开。reuseExistingServer 必须写死 true，不能写
+ *    !process.env.CI——Trae 的集成终端默认把 CI 设成 true，会被判定成
+ *    「不可复用」，只要本地还开着一个 dev server 就直接报 port already used
+ * 4. 只跑 chromium。firefox / webkit / 各移动端模拟需要额外下载浏览器，
+ *    在没装的情况下会整批失败；移动端/桌面端布局差异改用 setViewportSize 覆盖
+ */
+
+const PORT = 15173
+const BASE_URL = `http://localhost:${PORT}`
+
 export default defineConfig({
-  // 测试文件位置
   testDir: './tests',
-  
-  // 测试文件匹配模式
-  testMatch: ['**/*.spec.js', '**/*.test.js'],
-  
-  // 超时时间
+  testMatch: ['**/*.spec.js'],
+
   timeout: 30 * 1000,
-  
-  // 每个测试的超时时间
-  expect: {
-    timeout: 5000
-  },
-  
-  // 失败重试次数
-  retries: process.env.CI ? 2 : 0,
-  
-  // 并行执行
+  expect: { timeout: 5000 },
+
+  retries: process.env.CI ? 1 : 0,
   workers: process.env.CI ? 1 : undefined,
-  
-  // 报告配置
+  fullyParallel: false,
+
   reporter: [
-    ['html', { outputFolder: 'playwright-report' }],
+    ['html', { outputFolder: 'playwright-report', open: 'never' }],
     ['list'],
-    ['json', { outputFile: 'test-results.json' }]
+    ['json', { outputFile: 'test-results/results.json' }]
   ],
-  
-  // 共享配置
+
+  outputDir: 'test-results',
+
   use: {
-    // 基础 URL
-    baseURL: 'http://localhost:5173',
-    
-    // 浏览器选项
+    baseURL: BASE_URL,
     headless: true,
-    
-    // 截图
     screenshot: 'only-on-failure',
-    
-    // 录屏
-    video: 'retain-on-failure',
-    
-    // 追踪
+    video: 'off',
     trace: 'retain-on-failure'
   },
-  
-  // 浏览器配置
+
+  webServer: {
+    command: 'npm run dev',
+    url: BASE_URL,
+    reuseExistingServer: true,
+    timeout: 60 * 1000
+  },
+
   projects: [
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] }
-    },
-    
-    {
-      name: 'firefox',
-      use: { ...devices['Desktop Firefox'] }
-    },
-    
-    {
-      name: 'webkit',
-      use: { ...devices['Desktop Safari'] }
-    },
-    
-    // 移动端测试
-    {
-      name: 'Mobile Chrome',
-      use: { ...devices['Pixel 5'] }
-    },
-    
-    {
-      name: 'Mobile Safari',
-      use: { ...devices['iPhone 12'] }
-    },
-    
-    // 平板测试
-    {
-      name: 'iPad',
-      use: { ...devices['iPad Pro'] }
     }
-  ],
-  
-  // Web 服务器配置（可选）
-  // webServer: {
-  //   command: 'npm run dev',
-  //   url: 'http://localhost:5173',
-  //   reuseExistingServer: !process.env.CI
-  // }
+  ]
 })

@@ -1,7 +1,11 @@
 <template>
   <div class="form-page">
     <div class="page-header">
-      <button type="button" class="back-btn" @pointerdown.prevent.stop="$router.replace('/accounts')">←</button>
+      <button type="button" class="back-btn" aria-label="返回" @pointerdown.prevent.stop="leaveForm">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M15 18L9 12L15 6"/>
+        </svg>
+      </button>
       <span class="page-title">{{ isEditing ? '编辑账户' : '添加账户' }}</span>
       <div class="header-spacer"></div>
     </div>
@@ -64,7 +68,7 @@
       <div class="form-actions">
         <button v-if="isEditing" class="btn btn-danger-text" @click="showDeleteConfirmDialog()">删除账户</button>
         <div class="form-actions-right">
-          <button class="btn btn-tonal" @pointerdown.prevent.stop="$router.replace('/accounts')">取消</button>
+          <button class="btn btn-tonal" @pointerdown.prevent.stop="leaveForm">取消</button>
           <button class="btn btn-primary" @pointerdown.prevent.stop="saveAccount">保存</button>
         </div>
       </div>
@@ -149,6 +153,7 @@ import { useRouter } from 'vue-router'
 import request from '../utils/request'
 import { getIconByKey, defaultIcon } from '../utils/icons'
 import { useToast } from '../composables/useToast'
+import { useUiStore } from '../stores/ui'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { CanvasCropper } from '../utils/CanvasCropper'
 
@@ -171,7 +176,6 @@ const formData = ref({
 
 const cropImageUrl = ref('')
 let cropper = null
-let tempFile = null
 
 const accountIcons = [
   { key: 'wallet', name: '钱包', svg: getIconByKey('wallet').svg },
@@ -224,7 +228,6 @@ const handleImageUpload = (event) => {
 
   const reader = new FileReader()
   reader.onload = (e) => {
-    tempFile = file
     cropImageUrl.value = e.target.result
     showCropModal.value = true
 
@@ -269,7 +272,6 @@ const cancelCrop = () => {
   }
   showCropModal.value = false
   cropImageUrl.value = ''
-  tempFile = null
 }
 
 const confirmCrop = () => {
@@ -321,7 +323,7 @@ const saveAccount = async () => {
       await request.post('/accounts', payload)
     }
     showToast('保存成功', 'success')
-    router.replace('/accounts')
+    leaveForm()
   } catch (error) {
     showToast('保存失败', 'error')
   }
@@ -341,14 +343,24 @@ const confirmDeleteAccount = async () => {
   try {
     await request.delete(`/accounts:delete`, editingId.value)
     showToast('删除成功', 'success')
-    router.replace('/accounts')
+    leaveForm()
   } catch (error) {
     showToast('删除失败', 'error')
   }
 }
 
+const ui = useUiStore()
+
+// 用户主动离开表单页（保存/取消/返回）时，先解掉列表页点"+"留下的导航锁。
+// 不解的话，在 800ms 内提交会被 router 守卫拦下：数据写了、toast 也报了成功，
+// 页面却停在表单页。
+const leaveForm = () => {
+  ui.unlockNavigation()
+  router.replace('/accounts')
+}
+
 onMounted(() => {
-  const editData = window.__editAccountData
+  const editData = ui.consumeAccountFormParams()
   if (editData) {
     isEditing.value = true
     editingId.value = editData.id
@@ -361,7 +373,6 @@ onMounted(() => {
       billing_cycle_start: editData.billing_cycle_start || 1,
       sort_order: editData.sort_order ?? 0
     }
-    window.__editAccountData = null
   }
 })
 
@@ -386,8 +397,10 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px;
-  padding-top: calc(16px + env(safe-area-inset-top, 33px));
+  padding: 8px 10px;
+  padding-top: calc(8px + env(safe-area-inset-top, 33px));
+  min-height: 56px;
+  box-sizing: border-box;
   border-bottom: 1px solid var(--border-color);
   background-color: var(--bg-secondary);
   position: sticky;
@@ -396,27 +409,31 @@ onUnmounted(() => {
 }
 
 .back-btn {
-  width: 48px;
-  height: 48px;
+  width: 40px;
+  height: 40px;
   border: none;
   background: transparent;
   color: var(--text-primary);
-  font-size: 24px;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 50%;
+  border-radius: 8px;
   touch-action: manipulation;
 }
 
+.back-btn svg {
+  width: 24px;
+  height: 24px;
+}
+
 .header-spacer {
-  width: 48px;
+  width: 40px;
 }
 
 .page-title {
-  font-size: 22px;
-  font-weight: 400;
+  font-size: 18px;
+  font-weight: 600;
   color: var(--text-primary);
 }
 
@@ -585,13 +602,13 @@ onUnmounted(() => {
 
 .btn {
   flex: none;
-  padding: 0 24px;
+  padding: 0 22px;
   border: none;
-  border-radius: 8px;
-  font-size: 14px;
-  font-weight: 500;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 600;
   cursor: pointer;
-  min-height: 40px;
+  min-height: 46px;
   white-space: nowrap;
   display: inline-flex;
   align-items: center;

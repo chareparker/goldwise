@@ -13,8 +13,16 @@
         </svg>
       </button>
     </div>
-    <div class="type-tabs">
-      <div v-for="type in transactionTypes" :key="type.value" class="type-tab" :class="{ active: currentType === type.value }" :style="{ color: currentType === type.value ? type.color : '' }" @click="currentType = type.value">{{ type.label }}</div>
+    <div class="seg-control">
+      <div class="seg-thumb" :class="{ right: currentType === 'income' }" aria-hidden="true"></div>
+      <div
+        v-for="type in transactionTypes"
+        :key="type.value"
+        class="seg-item"
+        :class="{ active: currentType === type.value }"
+        :style="{ color: currentType === type.value ? type.color : '' }"
+        @click="currentType = type.value"
+      >{{ type.label }}</div>
     </div>
     <div class="amount-display">
       <div class="amount-label">{{ amountLabel }}</div>
@@ -60,7 +68,7 @@
     <transition name="slide-up"><div v-if="showCategoryPicker" class="picker-overlay" @pointerdown.self.prevent="showCategoryPicker = false"><div class="picker-content category-picker-content"><div class="picker-header"><span>选择分类</span><div class="header-actions"><button class="header-btn" @click.stop="openCategoryManage" title="管理分类"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button><button class="header-btn" @click.stop="showAddCategoryInRecord = true" title="添加分类"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button><button class="close-btn" @click="showCategoryPicker = false">✕</button></div></div><div class="category-picker-body"><div class="parent-category-sidebar"><div v-for="category in filteredCategories" :key="category.id" class="parent-category-item" :class="{ active: selectedParentCategory?.id === category.id }" @click="selectParentCategory(category)"><div class="parent-icon-small" v-html="getCategoryIcon(category)"></div><span>{{ category.name }}</span></div></div><div class="child-category-scroll" @scroll="handleCategoryScroll"><div v-for="parent in filteredCategories" :key="parent.id" :id="`parent-section-${parent.id}`" class="parent-section"><div class="parent-section-header"><div class="parent-section-icon" v-html="getCategoryIcon(parent)"></div><span class="parent-section-name">{{ parent.name }}</span><div class="parent-section-divider"></div></div><div class="child-category-grid"><div v-for="child in parent.children" :key="child.id" class="category-item" :class="{ active: selectedCategory?.id === child.id }" @click="selectCategory(child, parent)"><div class="child-icon" v-html="getCategoryIcon(child)"></div><span>{{ child.name }}</span></div></div></div></div></div></div></div></transition>
     <transition name="slide-up"><div v-if="showAddCategoryInRecord" class="picker-overlay" @pointerdown.self.prevent="showAddCategoryInRecord = false"><div class="picker-content"><div class="picker-header"><span>添加新分类</span><button class="close-btn" @click="showAddCategoryInRecord = false">✕</button></div><div class="quick-add-form"><div class="form-group"><label class="form-label">分类名称</label><input v-model="newCategory.name" type="text" class="form-input" placeholder="如：餐饮、交通" maxlength="10" enterkeyhint="done" /></div><div class="form-group"><label class="form-label">分类类型</label><div class="type-selector"><button class="type-btn" :class="{ active: newCategory.type === 'expense' }" @click="newCategory.type = 'expense'">支出</button><button class="type-btn" :class="{ active: newCategory.type === 'income' }" @click="newCategory.type = 'income'">收入</button></div></div><div class="form-actions"><button class="btn-cancel" @click="showAddCategoryInRecord = false">取消</button><button class="btn-confirm" @click="confirmAddCategory">添加</button></div></div></div></div></transition>
     <transition name="slide-up"><div v-if="showAccountPicker" class="picker-overlay" @pointerdown.self.prevent="showAccountPicker = false"><div class="picker-content"><div class="picker-header"><span>选择账户</span><button class="close-btn" @click="showAccountPicker = false">✕</button></div><div class="account-list"><div v-for="account in accounts" :key="account.id" class="account-item" :class="{ active: selectedAccount?.id === account.id }" @click="selectAccount(account)"><span class="account-icon" v-html="getAccountIcon(account)"></span><span class="account-name">{{ account.name }}</span><span class="account-balance">¥{{ account.balance }}</span></div></div></div></div></transition>
-    <DateTimePickerMD3 v-model="showDatePicker" :model-datetime="dateTimeInput" @confirm="handleDateTimeConfirm" @cancel="handleDateTimeCancel" @update:model-datetime="handleDateTimeUpdate" />
+    <DateTimeWheel v-model="showDatePicker" :model-datetime="dateTimeInput" @confirm="handleDateTimeConfirm" @cancel="handleDateTimeCancel" @update:model-datetime="handleDateTimeUpdate" />
 
     <ConfirmDialog
       v-model="showDeleteConfirm"
@@ -79,19 +87,21 @@ import { ref, computed, onMounted, nextTick } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import dayjs from 'dayjs'
 import { useAppStore } from '../stores/app'
+import { useUiStore } from '../stores/ui'
 import { localDatabaseService as databaseService } from '../utils/localDatabase'
 import { request } from '../utils/request'
 import { hapticFeedback } from '../utils/haptic'
 import { getIconByKey, defaultIcon } from '../utils/icons'
-import DateTimePickerMD3 from '../components/DateTimeWheel.vue'
+import DateTimeWheel from '../components/DateTimeWheel.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 
 const router = useRouter()
 const route = useRoute()
 const appStore = useAppStore()
+const ui = useUiStore()
 
 const showToast = (message, type = 'info', duration = 3000) => {
-  if (window.$toast) { window.$toast(message, type, duration) }
+  ui.showToast(message, type, duration)
 }
 
 hapticFeedback.init()
@@ -480,34 +490,36 @@ onMounted(async () => {
 
 <style scoped>
 .record-page { height: 100dvh; min-height: 100dvh; display: flex; flex-direction: column; background-color: var(--bg-secondary); overflow: hidden; padding: 0; box-sizing: border-box }
-.page-header { display: flex; align-items: center; justify-content: space-between; padding: 0 10px; padding-top: env(safe-area-inset-top, 33px); background-color: var(--bg-primary); border-bottom: 1px solid var(--border-color); flex-shrink: 0; min-height: 56px; box-sizing: border-box }
+.page-header { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; padding-top: calc(8px + env(safe-area-inset-top, 33px)); background-color: var(--bg-secondary); border-bottom: 1px solid var(--border-color); flex-shrink: 0; min-height: 56px; box-sizing: border-box }
 .nav-btn { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; background: transparent; border: none; border-radius: 20px; color: var(--text-primary); cursor: pointer; transition: background 0.2s }
 .nav-btn:active { background: var(--bg-hover) }
 .page-title { font-size: 18px; font-weight: 600; color: var(--text-primary); margin: 0 }
 .confirm-btn { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; background: transparent; border: none; border-radius: 20px; cursor: pointer; transition: background 0.2s }
 .confirm-btn:active { background: var(--bg-hover) }
-.type-tabs { display: flex; background-color: var(--bg-primary); padding: 4px 16px; gap: 20px; flex-shrink: 0 }
-.type-tab { font-size: 15px; font-weight: 500; color: var(--text-muted); cursor: pointer; padding: 2px 0; position: relative }
-.type-tab.active::after { content: ''; position: absolute; bottom: -2px; left: 0; right: 0; height: 2px; background-color: currentColor }
-.amount-display { background-color: var(--bg-primary); padding: 4px 16px 4px; text-align: center; border-bottom: 1px solid var(--border-color); flex-shrink: 0 }
-.amount-label { font-size: 12px; color: var(--text-secondary); margin-bottom: 2px }
-.amount-value { font-size: 28px; line-height: 36px; font-weight: 500; letter-spacing: 0 }
-.currency { font-size: 16px; line-height: 20px; font-weight: 500; letter-spacing: 0.15px; margin-right: 4px }
-.number { font-size: 28px; line-height: 36px; font-weight: 500; letter-spacing: 0 }
+/* 支出/收入分段滑块：与记账页保持同一套控件，不再用旧的小字下划线 tab */
+.seg-control { position: relative; display: flex; background-color: var(--bg-tertiary); border-radius: var(--radius-md); padding: 3px; gap: 3px; margin: 8px 16px 4px; flex-shrink: 0 }
+.seg-thumb { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 9px) / 2); border-radius: var(--radius-sm); background-color: var(--bg-elevated); box-shadow: var(--shadow); pointer-events: none; transition: transform 0.28s cubic-bezier(0.2, 0, 0, 1); will-change: transform }
+.seg-thumb.right { transform: translateX(calc(100% + 3px)) }
+.seg-item { position: relative; z-index: 1; flex: 1; text-align: center; font-size: 14px; font-weight: 600; letter-spacing: 0.02em; color: var(--text-muted); cursor: pointer; padding: 8px 0; border-radius: var(--radius-sm); transition: color 0.2s ease }
+.amount-display { background-color: var(--bg-secondary); padding: 4px 16px 8px; text-align: center; flex-shrink: 0 }
+.amount-label { font-size: 12px; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 4px }
+.amount-value { font-size: 34px; line-height: 42px; font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums }
+.currency { font-size: 18px; line-height: 22px; font-weight: 600; margin-right: 4px }
+.number { font-size: 34px; line-height: 42px; font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums }
 .expression { font-size: 11px; color: var(--text-muted); margin-top: 2px; min-height: 14px }
 .form-scroll { flex: 1; overflow-y: auto; min-height: 0; padding-bottom: calc(240px + var(--nav-bar-height, env(safe-area-inset-bottom, 0px))); -webkit-mask-image: linear-gradient(to bottom, black 90%, transparent 100%); mask-image: linear-gradient(to bottom, black 90%, transparent 100%) }
-.form-section { background-color: var(--bg-primary); margin: 2px 8px; border-radius: var(--radius); overflow: hidden }
-.form-row { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; min-height: 44px; border-bottom: 1px solid var(--border-color); position: relative }
+.form-section { background-color: var(--bg-tertiary); margin: 2px 12px; border-radius: var(--radius-lg); overflow: hidden }
+.form-row { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; min-height: 52px; border-bottom: 1px solid var(--border-color); position: relative }
 .form-row:last-child { border-bottom: none }
-.form-label { min-width: 50px; font-size: 14px; color: var(--text-secondary); flex-shrink: 0; margin: 0; line-height: 1 }
-.form-value { flex: 1; font-size: 14px; color: var(--text-primary); text-align: right; margin: 0; line-height: 1 }
-.form-value.placeholder { color: var(--text-muted) }
-.arrow { color: var(--text-muted); font-size: 16px; flex-shrink: 0; margin-left: 4px; line-height: 1 }
-.form-input-inline { flex: 1; min-width: 0; border: none; background: transparent; font-size: 14px; color: var(--text-primary); outline: none; text-align: right }
+.form-label { min-width: 50px; font-size: 14px; color: var(--text-secondary); flex-shrink: 0; margin: 0; line-height: 1; display: inline-flex; align-items: center }
+.form-value { flex: 1; font-size: 15px; font-weight: 500; color: var(--text-primary); text-align: right; margin: 0; line-height: 1; display: inline-flex; align-items: center; justify-content: flex-end }
+.form-value.placeholder { color: var(--text-muted); font-weight: 400 }
+.arrow { color: var(--text-disabled); font-size: 16px; flex-shrink: 0; margin-left: 6px; line-height: 1; display: inline-flex; align-items: center }
+.form-input-inline { flex: 1; min-width: 0; border: none; background: transparent; font-size: 15px; color: var(--text-primary); outline: none; text-align: right }
 
 .number-pad {
-  background-color: var(--bg-primary);
-  padding: 0 4px 24px;
+  background-color: var(--bg-secondary);
+  padding: 0 6px 18px;
   flex-shrink: 0;
   position: fixed;
   bottom: var(--nav-bar-height, env(safe-area-inset-bottom, 0px));
@@ -518,45 +530,50 @@ onMounted(async () => {
 .pad-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 3px;
-  padding: 3px 0;
+  gap: 6px;
+  padding: 6px 2px 2px;
 }
 .pad-btn {
   border: none;
-  border-radius: var(--radius);
-  background-color: var(--bg-secondary);
-  font-size: 20px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-tertiary);
+  font-size: 21px;
   font-weight: 500;
   color: var(--text-primary);
   cursor: pointer;
-  transition: all 0.2s;
+  transition: transform 0.14s ease, background-color 0.14s ease;
   touch-action: manipulation;
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
-  height: 44px;
+  height: 50px;
 }
 .pad-btn svg { width: 20px; height: 20px }
-.pad-btn:active { background-color: var(--bg-tertiary); transform: scale(0.95) }
+.pad-btn:active { background-color: var(--bg-hover); transform: scale(0.94) }
 .pad-btn:focus-visible, .pad-btn:focus { outline: none }
 .pad-btn.operator {
   background-color: var(--bg-tertiary);
-  color: var(--info-color);
+  color: var(--primary-color);
+  font-weight: 600;
 }
 .pad-btn.confirm-btn {
   grid-column: span 2 !important;
   width: auto !important;
-  height: 44px !important;
+  height: 50px !important;
   color: white;
-  font-size: 20px;
-  font-weight: 600;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  box-shadow: var(--shadow);
 }
+.pad-btn.confirm-btn:active { transform: scale(0.96); filter: brightness(0.95) }
 .pad-btn.delete-btn {
   display: flex;
   align-items: center;
   justify-content: center;
   grid-column: span 2;
-  height: 44px;
+  height: 50px;
+  color: var(--text-secondary);
 }
 .picker-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0, 0, 0, 0.5); z-index: 200; display: flex; align-items: flex-end }
 .picker-content { width: 100%; max-width: 768px; margin: 0 auto var(--nav-bar-height, env(safe-area-inset-bottom, 0px)); background-color: var(--bg-primary); border-radius: var(--radius-lg) var(--radius-lg) 0 0; max-height: 85vh; overflow-y: auto; -webkit-overflow-scrolling: touch }
@@ -593,7 +610,7 @@ onMounted(async () => {
 .child-category-scroll { flex: 1; overflow-y: auto; padding: 8px 12px }
 .parent-section { margin-bottom: 16px }
 .parent-section:last-child { margin-bottom: 0 }
-.parent-section-header { display: flex; align-items: center; gap: 8px; padding: 8px 0; margin-bottom: 8px; position: sticky; top: 0; background-color: var(--bg-primary); z-index: 1 }
+.parent-section-header { display: flex; align-items: center; gap: 8px; padding: 8px 0; margin-bottom: 8px }
 .parent-section-icon { width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; color: var(--text-muted) }
 .parent-section-name { font-size: 13px; font-weight: 500; color: var(--text-secondary); white-space: nowrap }
 .parent-section-divider { flex: 1; height: 1px; background: linear-gradient(to right, var(--border-color), transparent); margin-left: 4px }

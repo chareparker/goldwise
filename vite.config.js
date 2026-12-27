@@ -45,14 +45,11 @@ export default defineConfig({
     minify: 'terser',
     terserOptions: {
       compress: {
-        drop_console: true,
+        // 只去掉噪音日志，保留 console.error / console.warn，线上出问题才有日志可查
+        pure_funcs: ['console.log', 'console.debug', 'console.info'],
         drop_debugger: true,
       }
     },
-  },
-  // 强制 Vite 不缓存，每次重新编译
-  optimizeDeps: {
-    force: true,
   },
   // 清除控制台并显示修改时间
   clearScreen: true,

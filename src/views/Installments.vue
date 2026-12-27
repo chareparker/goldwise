@@ -51,6 +51,9 @@
 import { ref, onMounted } from 'vue'
 import dayjs from 'dayjs'
 import { listInstallments, removeInstallment } from '../services/installmentService'
+import { useUiStore } from '../stores/ui'
+
+const ui = useUiStore()
 
 const groups = ref([])
 const showDelete = ref(false)
@@ -72,10 +75,10 @@ const doDelete = async () => {
   try {
     await removeInstallment(deleting.value.id)
     showDelete.value = false
-    if (window.$toast) window.$toast('已删除分期及全部记录', 'success')
+    ui.showToast('已删除分期及全部记录', 'success')
     load()
   } catch (e) {
-    if (window.$toast) window.$toast('删除失败: ' + (e.message || ''), 'error')
+    ui.showToast('删除失败: ' + (e.message || ''), 'error')
   }
 }
 const load = () => {
@@ -87,7 +90,7 @@ onMounted(load)
 
 <style scoped>
 .installments-page { min-height: 100dvh; background: var(--bg-secondary); box-sizing: border-box }
-.page-header { display: flex; align-items: center; justify-content: space-between; padding: 0 10px; padding-top: env(safe-area-inset-top, 33px); background: var(--bg-primary); border-bottom: 1px solid var(--border-color); min-height: 56px }
+.page-header { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; padding-top: calc(8px + env(safe-area-inset-top, 33px)); background: var(--bg-secondary); border-bottom: 1px solid var(--border-color); min-height: 56px; box-sizing: border-box }
 .nav-btn { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; background: transparent; border: none; border-radius: 20px; color: var(--text-primary) }
 .page-title { font-size: 18px; font-weight: 600; color: var(--text-primary); margin: 0 }
 .header-right { width: 40px }
@@ -97,7 +100,7 @@ onMounted(load)
 .inst-card { background: var(--bg-primary); border-radius: 12px; padding: 14px 16px; margin-bottom: 10px }
 .inst-card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px }
 .inst-name { font-size: 15px; font-weight: 600; color: var(--text-primary) }
-.inst-del { background: none; border: none; color: var(--danger-color, #ef4444); font-size: 13px; padding: 6px 10px }
+.inst-del { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; border: none; background: rgba(239, 68, 68, 0.14); color: var(--danger-color, #ef4444); font-size: 14px; font-weight: 600; padding: 0 18px; border-radius: 999px; -webkit-tap-highlight-color: transparent }
 .inst-meta { font-size: 13px; color: var(--text-secondary); line-height: 1.6 }
 .inst-meta.sub { opacity: 0.75; font-size: 12px }
 .progress { height: 6px; background: var(--bg-tertiary); border-radius: 3px; margin-top: 10px; overflow: hidden }
@@ -106,8 +109,8 @@ onMounted(load)
 .confirm-dialog { width: 100%; max-width: 320px; background: var(--bg-primary); border-radius: 14px; padding: 20px }
 .confirm-title { font-size: 16px; font-weight: 600; margin-bottom: 10px }
 .confirm-msg { font-size: 14px; color: var(--text-secondary); line-height: 1.7 }
-.confirm-actions { display: flex; gap: 12px; margin-top: 18px }
-.c-btn { flex: 1; padding: 12px; border: none; border-radius: 10px; font-size: 15px }
+.confirm-actions { display: flex; gap: 12px; margin-top: 20px }
+.c-btn { flex: 1 1 0; min-height: 48px; padding: 0 16px; border: none; border-radius: 12px; font-size: 16px; font-weight: 600 }
 .c-btn.cancel { background: var(--bg-secondary); color: var(--text-secondary) }
 .c-btn.danger { background: #ef4444; color: #fff }
 </style>

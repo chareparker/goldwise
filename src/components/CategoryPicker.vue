@@ -12,6 +12,22 @@
             <button class="close-btn" @click.stop="$emit('update:show', false)">✕</button>
           </div>
         </div>
+        <div v-if="recentCategories.length > 0" class="recent-categories">
+          <div class="recent-title">近期使用过的</div>
+          <div class="recent-grid">
+            <button
+              v-for="child in recentCategories"
+              :key="'recent-' + child.id"
+              type="button"
+              class="recent-category-item"
+              :class="{ active: isSelected(child) }"
+              @click="selectChild(child, parentOf(child))"
+            >
+              <span class="recent-icon" v-html="categoryIcon(child)"></span>
+              <span class="recent-name">{{ child.name }}</span>
+            </button>
+          </div>
+        </div>
         <div class="category-picker-body">
           <div ref="sidebarRef" class="parent-category-sidebar">
             <div v-for="category in grouped" :key="category.id" class="parent-category-item" :class="{ active: activeParent && activeParent.id === category.id }" @click="selectParent(category)">
@@ -50,6 +66,8 @@ const props = defineProps({
   /** 分类类型：expense / income */
   type: { type: String, default: 'expense' },
   selectedId: { type: [Number, String], default: null },
+  /** 最近使用过的分类 id（按时间倒序），顶部取前 6 个展示 */
+  recentIds: { type: Array, default: () => [] },
   /** 是否显示右上角"管理分类"入口 */
   showManage: { type: Boolean, default: true }
 })
@@ -73,6 +91,26 @@ const grouped = computed(() => {
 })
 
 const isSelected = (child) => props.selectedId != null && Number(child.id) === Number(props.selectedId)
+
+// 「近期使用过的」：只列当前收支类型下仍存在、可选的二级分类，最多 6 个
+const recentCategories = computed(() => {
+  const byId = new Map(props.categories.map((c) => [Number(c.id), c]))
+  const result = []
+  for (const id of props.recentIds || []) {
+    const cat = byId.get(Number(id))
+    if (!cat) continue
+    if (cat.type !== props.type) continue
+    if (cat.parent_id === null || cat.parent_id === undefined || Number(cat.parent_id) === 0) continue
+    if (result.some((c) => Number(c.id) === Number(cat.id))) continue
+    result.push(cat)
+    if (result.length >= 6) break
+  }
+  return result
+})
+
+const parentOf = (child) => {
+  return props.categories.find((c) => Number(c.id) === Number(child.parent_id)) || { name: '' }
+}
 
 const categoryIcon = (category) => {
   if (category.custom_icon) {
@@ -153,7 +191,24 @@ watch(() => props.show, (v) => {
 .close-btn { width: 38px; height: 38px; display: flex; align-items: center; justify-content: center; background: var(--bg-tertiary); border: none; border-radius: var(--radius-sm); color: var(--text-secondary); font-size: 17px; cursor: pointer; transition: all 0.2s ease; -webkit-tap-highlight-color: transparent; margin-left: 4px }
 .close-btn:active { transform: scale(0.94) }
 .category-picker-content { display: flex; flex-direction: column; max-height: 85vh }
-.category-picker-body { display: flex; flex: 1; overflow: hidden }
+
+/* 近期使用过的：分类选择最上方的快捷入口 */
+.recent-categories { flex-shrink: 0; padding: 0 16px 10px; border-bottom: 1px solid var(--border-color); margin-bottom: 6px }
+.recent-title { font-size: 12px; font-weight: 500; color: var(--text-muted); padding: 2px 0 8px }
+.recent-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px }
+.recent-category-item { display: flex; align-items: center; gap: 6px; min-width: 0; height: 38px; padding: 0 10px; background-color: var(--bg-tertiary); border: none; border-radius: var(--radius-md); color: var(--text-primary); font-size: 12px; font-weight: 500; cursor: pointer; text-align: left; transition: background-color 0.16s ease, transform 0.16s ease; -webkit-tap-highlight-color: transparent }
+.recent-category-item:active { transform: scale(0.96) }
+.recent-category-item.active { background-color: var(--primary-color); color: var(--on-primary); font-weight: 600 }
+.recent-icon { width: 20px; height: 20px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: var(--text-secondary) }
+.recent-category-item.active .recent-icon { color: var(--on-primary) }
+.recent-icon :deep(img) { width: 100%; height: 100%; object-fit: contain }
+.recent-name { min-width: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+/* 超窄屏（320px）三列放不下四个字，改两列保证分类名完整可读 */
+@media (max-width: 350px) {
+  .recent-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+}
+
+.category-picker-body { display: flex; flex: 1; overflow: hidden; min-height: 0 }
 .parent-category-sidebar { width: 92px; background-color: transparent; overflow-y: auto; flex-shrink: 0; padding: 0 6px }
 .parent-category-item { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 11px 6px; font-size: 11px; color: var(--text-secondary); cursor: pointer; transition: all 0.2s; border-radius: var(--radius-md); text-align: center }
 .parent-category-item.active { background-color: var(--primary-soft); color: var(--primary-color); font-weight: 600 }
@@ -161,7 +216,8 @@ watch(() => props.show, (v) => {
 .child-category-scroll { flex: 1; overflow-y: auto; padding: 4px 12px 12px }
 .parent-section { margin-bottom: 16px }
 .parent-section:last-child { margin-bottom: 0 }
-.parent-section-header { display: flex; align-items: center; gap: 8px; padding: 8px 0; margin-bottom: 8px; position: sticky; top: 0; background-color: var(--bg-primary); z-index: 1 }
+/* 分组标题跟随内容一起滚动：之前做成 sticky 会在顶部变成一条悬浮白条，下面二级分类滑过时视觉上透出来 */
+.parent-section-header { display: flex; align-items: center; gap: 8px; padding: 8px 0; margin-bottom: 8px }
 .parent-section-icon { width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; color: var(--text-muted) }
 .parent-section-name { font-size: 13px; font-weight: 600; letter-spacing: 0.02em; color: var(--text-secondary); white-space: nowrap }
 .parent-section-divider { flex: 1; height: 1px; background: linear-gradient(to right, var(--border-color), transparent); margin-left: 4px }

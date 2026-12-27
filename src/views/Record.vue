@@ -1,11 +1,6 @@
 <template>
   <div class="record-page">
     <div class="page-header">
-      <button class="nav-btn" @pointerdown.prevent.stop="goBack">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-          <path d="M15 18L9 12L15 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-      </button>
       <h1 class="page-title">记账</h1>
       <div class="header-actions">
         <button class="header-action-btn" @click.stop="openInstallmentSheet">
@@ -17,13 +12,31 @@
         </button>
       </div>
     </div>
-    <div class="seg-control">
-      <div v-for="type in transactionTypes" :key="type.value" class="seg-item" :class="{ active: currentType === type.value }" :style="{ color: currentType === type.value ? type.color : '' }" @click="currentType = type.value">{{ type.label }}</div>
-    </div>
-    <div class="amount-display">
-      <div class="amount-label">{{ amountLabel }}</div>
-      <div class="amount-value" :style="{ color: currentTypeColor }"><span class="currency">¥</span><span class="number">{{ displayAmount }}</span></div>
-      <div v-if="expression" class="expression">{{ expression }}</div>
+    <!-- 支出 / 收入 分段滑块：支持点击，也支持整块区域左右滑动切换 -->
+    <div
+      ref="typeSwipeRef"
+      class="type-swipe-zone"
+      @pointerdown="onTypePointerDown"
+      @pointermove="onTypePointerMove"
+      @pointerup="onTypePointerUp"
+      @pointercancel="onTypePointerUp"
+    >
+      <div class="seg-control">
+        <div class="seg-thumb" :class="{ dragging: typeDrag.dragging }" :style="segThumbStyle" aria-hidden="true"></div>
+        <div
+          v-for="type in transactionTypes"
+          :key="type.value"
+          class="seg-item"
+          :class="{ active: currentType === type.value }"
+          :style="{ color: currentType === type.value ? type.color : '' }"
+          @click="onSegItemClick(type.value)"
+        >{{ type.label }}</div>
+      </div>
+      <div class="amount-display">
+        <div class="amount-label">{{ amountLabel }}</div>
+        <div class="amount-value" :style="{ color: currentTypeColor }"><span class="currency">¥</span><span class="number">{{ displayAmount }}</span></div>
+        <div v-if="expression" class="expression">{{ expression }}</div>
+      </div>
     </div>
     <div class="form-scroll">
       <div class="form-section">
@@ -108,42 +121,137 @@
     </transition>
     <!-- 清空识别结果后的瞬时防误触遮罩：避免松手时穿透点到下一层的分类/时间行 -->
     <div v-if="tapGuard" class="tap-guard" @contextmenu.prevent></div>
-    <CategoryPicker v-model:show="showCategoryPicker" :categories="categories" :type="currentType" :selected-id="selectedCategory?.id" @select="selectCategory" @manage="openCategoryManage" />
+    <CategoryPicker v-model:show="showCategoryPicker" :categories="categories" :type="currentType" :selected-id="selectedCategory?.id" :recent-ids="recentCategoryIds" @select="selectCategory" @manage="openCategoryManage" />
     <transition name="slide-up"><div v-if="showAddCategoryInRecord" class="picker-overlay" @touchstart.self.prevent.stop="showAddCategoryInRecord = false"><div class="picker-content"><div class="picker-header"><span>添加新分类</span><button class="close-btn" @click="showAddCategoryInRecord = false">✕</button></div><div class="quick-add-form"><div class="form-group"><label class="form-label">分类名称</label><input v-model="newCategory.name" type="text" class="form-input" placeholder="如：餐饮、交通" maxlength="10" enterkeyhint="done" /></div><div class="form-group"><label class="form-label">分类类型</label><div class="type-selector"><button class="type-btn" :class="{ active: newCategory.type === 'expense' }" @click="newCategory.type = 'expense'">支出</button><button class="type-btn" :class="{ active: newCategory.type === 'income' }" @click="newCategory.type = 'income'">收入</button></div></div><div class="form-actions"><button class="btn-cancel" @click="showAddCategoryInRecord = false">取消</button><button class="btn-confirm" @click="confirmAddCategory">添加</button></div></div></div></div></transition>
     <AccountPicker v-model:show="showAccountPicker" :accounts="accounts" :selected-id="selectedAccount?.id" @select="selectAccount" />
-    <DateTimePickerMD3 v-model="showDatePicker" :model-datetime="dateTimeInput" @confirm="handleDateTimeConfirm" @cancel="handleDateTimeCancel" @update:model-datetime="handleDateTimeUpdate" />
+    <DateTimeWheel v-model="showDatePicker" :model-datetime="dateTimeInput" @confirm="handleDateTimeConfirm" @cancel="handleDateTimeCancel" @update:model-datetime="handleDateTimeUpdate" />
     <InstallmentSheet v-model:show="showInstallmentSheet" :categories="categories" :accounts="accounts" :default-category-id="selectedCategory?.id" :default-account-id="selectedAccount?.id" :voice-intent="voiceIntent" :is-from-voice="voiceIntent !== null" @created="onInstallmentCreated" />
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import dayjs from 'dayjs'
 import { useAppStore } from '../stores/app'
+import { useUiStore } from '../stores/ui'
 import { localDatabaseService as databaseService } from '../utils/localDatabase'
 import { request } from '../utils/request'
 import { hapticFeedback } from '../utils/haptic'
 import { getIconByKey, defaultIcon } from '../utils/icons'
-import DateTimePickerMD3 from '../components/DateTimeWheel.vue'
+import DateTimeWheel from '../components/DateTimeWheel.vue'
 import InstallmentSheet from '../components/InstallmentSheet.vue'
 import CategoryPicker from '../components/CategoryPicker.vue'
 import AccountPicker from '../components/AccountPicker.vue'
 import { Keyboard } from '@capacitor/keyboard'
 import { voiceService } from '../utils/voiceService'
 import { parseVoice } from '../utils/voiceParser'
+import { getRecentCategoryIds } from '../utils/recentCategories'
 
 const router = useRouter()
 const appStore = useAppStore()
+const ui = useUiStore()
 
 const showToast = (message, type = 'info', duration = 3000) => {
-  if (window.$toast) { window.$toast(message, type, duration) }
+  ui.showToast(message, type, duration)
 }
 
 hapticFeedback.init()
 const transactionTypes = appStore.transactionTypes
 
 const currentType = ref('expense')
+
+// ===== 支出 / 收入 分段滑块：点击或左右滑动切换 =====
+const typeSwipeRef = ref(null)
+const typeDrag = reactive({ pointerId: null, startX: 0, startY: 0, dx: 0, lock: '', travel: 0, dragging: false, startTime: 0 })
+// 滑动结束后浏览器可能补发一次 click，落在起始那一格上会把刚切过去的类型又改回来
+let suppressSegClickUntil = 0
+
+const typeIndex = computed(() => Math.max(0, transactionTypes.findIndex(t => t.value === currentType.value)))
+
+const segThumbStyle = computed(() => {
+  const dragPx = typeDrag.dragging ? typeDrag.dx : 0
+  return { transform: `translateX(calc(${typeIndex.value} * (100% + 3px) + ${dragPx}px))` }
+})
+
+const switchTypeTo = (value) => {
+  if (currentType.value === value) return
+  currentType.value = value
+  hapticFeedback.vibrate('click')
+}
+
+const onSegItemClick = (value) => {
+  if (Date.now() < suppressSegClickUntil) return
+  currentType.value = value
+}
+
+const onTypePointerDown = (e) => {
+  if (e.pointerType === 'mouse' && e.button !== 0) return
+  if (e.pointerId === undefined) return
+  const thumb = typeSwipeRef.value?.querySelector('.seg-thumb')
+  typeDrag.pointerId = e.pointerId
+  typeDrag.startX = e.clientX
+  typeDrag.startY = e.clientY
+  typeDrag.dx = 0
+  typeDrag.lock = ''
+  typeDrag.dragging = false
+  // 一格的行程 = 滑块宽度 + 档位间距(3px)，和 CSS 里 translateX 的 (100% + 3px) 对应
+  typeDrag.travel = (thumb?.offsetWidth || 0) + 3
+  typeDrag.startTime = Date.now()
+}
+
+const onTypePointerMove = (e) => {
+  if (typeDrag.pointerId === null || e.pointerId !== typeDrag.pointerId) return
+  const dx = e.clientX - typeDrag.startX
+  const dy = e.clientY - typeDrag.startY
+  if (!typeDrag.lock) {
+    if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return
+    // 纵向为主的手势是滚动表单，不能被当成切换
+    typeDrag.lock = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'
+    if (typeDrag.lock === 'x') {
+      typeDrag.dragging = true
+      try { typeSwipeRef.value?.setPointerCapture(e.pointerId) } catch (err) { /* 解绑/异常时忽略 */ }
+    }
+  }
+  if (typeDrag.lock !== 'x') return
+  const travel = typeDrag.travel || 1
+  // 有下一格的方向可以拖满一格；反方向只给 22% 的阻尼，手感到此为止
+  const idx = typeIndex.value
+  const min = idx === 0 ? -travel * 0.22 : -travel
+  const max = idx === 0 ? travel : travel * 0.22
+  typeDrag.dx = Math.max(min, Math.min(max, dx))
+}
+
+const onTypePointerUp = (e) => {
+  if (typeDrag.pointerId === null) return
+  if (e && e.pointerId !== undefined && e.pointerId !== typeDrag.pointerId) return
+  const cancelled = !!e && e.type === 'pointercancel'
+  const dragged = typeDrag.dragging && !cancelled
+  const dx = typeDrag.dx
+  const elapsed = Date.now() - typeDrag.startTime
+  const travel = typeDrag.travel || 0
+  typeDrag.pointerId = null
+  typeDrag.dragging = false
+  typeDrag.dx = 0
+  typeDrag.lock = ''
+  if (cancelled) {
+    // 手势被系统打断（来电、通知栏下滑等）只收回滑块，不切换类型
+    suppressSegClickUntil = Date.now() + 350
+    return
+  }
+  if (!dragged) return
+  suppressSegClickUntil = Date.now() + 350
+  const threshold = Math.max(20, travel * 0.26)
+  // 慢慢拖到四分之一格以上算切换；快速轻扫（<220ms、14px 以上）也算
+  const isFlick = Math.abs(dx) >= 14 && elapsed < 220
+  const idx = typeIndex.value
+  if (dx < 0 && (dx <= -threshold || isFlick) && idx > 0) {
+    switchTypeTo(transactionTypes[idx - 1].value)
+  } else if (dx > 0 && (dx >= threshold || isFlick) && idx < transactionTypes.length - 1) {
+    switchTypeTo(transactionTypes[idx + 1].value)
+  }
+}
+
 const amount = ref('')
 const expression = ref('')
 const note = ref('')
@@ -153,6 +261,7 @@ const selectedDateTime = ref(new Date())
 const dateTimeInput = ref(dayjs().format('YYYY-MM-DDTHH:mm'))
 const categories = ref([])
 const accounts = ref([])
+const recentCategoryIds = ref([])
 const showCategoryPicker = ref(false)
 const showAccountPicker = ref(false)
 const showDatePicker = ref(false)
@@ -169,10 +278,15 @@ const showInstallmentSheet = ref(false)
 const voiceIntent = ref(null)
 const voicePressActive = ref(false) // 手指按住中（含首次模型加载）
 let voicePressTime = 0
-let voiceTimer = null
 let voiceElapsedTimer = null
 
+// 最近使用过的分类：按本地流水最近一笔的时间排序，分类选择器再按当前收支类型取前 6 个
+const loadRecentCategories = () => {
+  recentCategoryIds.value = getRecentCategoryIds(databaseService.data?.transactions || [])
+}
+
 const openCategoryPicker = () => {
+  loadRecentCategories()
   showCategoryPicker.value = true
   newCategory.value.type = currentType.value
 }
@@ -374,7 +488,6 @@ const handlePadClick = (action) => {
   }
 }
 
-const goBack = () => { router.push('/transactions') }
 
 const updateCategoryForType = (type) => {
   let lastCategoryId = localStorage.getItem(`lastCategoryId_${type}`)
@@ -433,7 +546,7 @@ const bindVoiceListeners = () => {
     stopVoiceTimer()
     voicePressActive.value = false
     voiceState.value = 'idle'
-    if (window.$toast) window.$toast(msg || '识别失败，请重试', 'error')
+    showToast(msg || '识别失败，请重试', 'error')
   })
   voiceService.onResult((text) => {
     stopVoiceTimer()
@@ -488,7 +601,7 @@ const unbindVoiceReleaseListeners = () => {
 const voicePressStart = () => {
   if (voiceState.value === 'processing') return
   if (!voiceService.isNative()) {
-    if (window.$toast) window.$toast('语音记账仅支持手机端', 'info')
+    showToast('语音记账仅支持手机端', 'info')
     return
   }
   dismissKeyboard()
@@ -500,7 +613,7 @@ const voicePressStart = () => {
     if (res && res.error && !res.started) {
       unbindVoiceReleaseListeners()
       voicePressActive.value = false
-      if (window.$toast) window.$toast(res.error, 'error')
+      showToast(res.error, 'error')
     }
   })
 }
@@ -513,7 +626,7 @@ const voicePressEnd = async () => {
     await voiceService.cancel()
     voiceState.value = 'idle'
     stopVoiceTimer()
-    if (window.$toast) window.$toast('按住语音记账，松开识别', 'info')
+    showToast('按住语音记账，松开识别', 'info')
     return
   }
   voicePressActive.value = false
@@ -542,7 +655,7 @@ const applyVoiceResult = (text) => {
   const parsed = parseVoice(text, {
     categories: categories.value,
     accounts: accounts.value,
-    currentType: currentType.value
+    transactions: databaseService.data?.transactions || []
   })
 
   // 分期意图 → 打开分期表单预填
@@ -600,8 +713,8 @@ const applyVoiceResult = (text) => {
   voiceFilled.value = fill
   voiceResult.value = parsed
   // 识别成功后不再弹 toast——结果条上能直接看到内容；只有完全没识别到才提示
-  if (parsed.filled.length === 0 && window.$toast) {
-    window.$toast('未能识别出记账内容，请换个说法', 'error')
+  if (parsed.filled.length === 0) {
+    showToast('未能识别出记账内容，请换个说法', 'error')
   }
 }
 
@@ -624,7 +737,7 @@ const clearVoiceFill = () => {
 }
 
 const onInstallmentCreated = (info) => {
-  if (window.$toast) window.$toast(`已生成 ${info.periods} 条分期记录`, 'success')
+  showToast(`已生成 ${info.periods} 条分期记录`, 'success')
   voiceIntent.value = null
   router.push('/transactions')
 }
@@ -676,6 +789,7 @@ const saveTransaction = async () => {
     note.value = ''
     resetVoiceFill() // 一并清空识别结果，恢复到可长按识别新的一条
     fetchAccounts()
+    loadRecentCategories() // 刚保存的分类立刻进入"近期使用过的"
   } catch (error) {
     console.error('保存失败:', error)
     showToast('保存失败', 'error')
@@ -689,6 +803,7 @@ onMounted(async () => {
 
   await fetchCategories()
   await fetchAccounts()
+  loadRecentCategories()
 
   const lastCategoryType = localStorage.getItem('lastCategoryType')
   if (lastCategoryType) {
@@ -702,7 +817,7 @@ onMounted(async () => {
   // 预热模型，避免首次长按等待
   if (voiceService.isNative()) {
     voiceService.loadModel().then((r) => {
-      if (!r.ready && r.error && window.$toast) {
+      if (!r.ready && r.error) {
         console.warn('语音模型预热失败:', r.error)
       }
     })
@@ -720,10 +835,10 @@ onUnmounted(() => {
 
 <style scoped>
 .record-page { height: 100dvh; min-height: 100dvh; display: flex; flex-direction: column; background-color: var(--bg-secondary); overflow: hidden; padding: 0; box-sizing: border-box }
-.page-header { display: flex; align-items: center; justify-content: space-between; padding: 0 10px; padding-top: env(safe-area-inset-top, 33px); background-color: var(--bg-secondary); flex-shrink: 0; min-height: 56px; box-sizing: border-box }
+.page-header { display: flex; align-items: center; justify-content: space-between; padding: 8px 16px; padding-top: calc(8px + env(safe-area-inset-top, 33px)); background-color: var(--bg-secondary); flex-shrink: 0; min-height: 56px; box-sizing: border-box }
+.page-title { font-size: 20px; font-weight: 600; color: var(--text-primary); margin: 0 }
 .nav-btn { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; background: transparent; border: none; border-radius: var(--radius-md); color: var(--text-primary); cursor: pointer; transition: background 0.2s }
 .nav-btn:active { background: var(--bg-hover) }
-.page-title { font-size: 17px; font-weight: 600; letter-spacing: 0.02em; color: var(--text-primary); margin: 0 }
 /* 右上角「分期」入口：做成一眼可见的胶囊按钮 */
 .header-action-btn {
   display: inline-flex;
@@ -752,9 +867,14 @@ onUnmounted(() => {
 /* 纵向留白整体收紧：手机系统字体放大后（本机 15px 实际渲染成 21.75px），
    表单会比可视区高十几像素，底部「备注」行会被固定的数字键盘压住，
    看起来像被切掉一截，所以这里把上方几处留白压一压给表单让出空间 */
-.seg-control { display: flex; background-color: var(--bg-tertiary); border-radius: var(--radius-md); padding: 3px; gap: 3px; margin: 2px 16px 10px; flex-shrink: 0 }
-.seg-item { flex: 1; text-align: center; font-size: 14px; font-weight: 600; letter-spacing: 0.02em; color: var(--text-muted); cursor: pointer; padding: 8px 0; border-radius: var(--radius-sm); transition: color 0.2s ease, background-color 0.2s ease }
-.seg-item.active { background-color: var(--bg-elevated); box-shadow: var(--shadow) }
+/* 支出/收入 滑块 + 金额区：整块可左右滑动切换。pan-y 让纵向滚动仍然交给页面 */
+.type-swipe-zone { flex-shrink: 0; touch-action: pan-y; -webkit-user-select: none; user-select: none }
+.seg-control { position: relative; display: flex; background-color: var(--bg-tertiary); border-radius: var(--radius-md); padding: 3px; gap: 3px; margin: 2px 16px 10px; flex-shrink: 0 }
+/* 选中态背景改成一块会滑动的「档块」，而不是两格各自亮灭 */
+.seg-thumb { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 9px) / 2); border-radius: var(--radius-sm); background-color: var(--bg-elevated); box-shadow: var(--shadow); pointer-events: none; transition: transform 0.28s cubic-bezier(0.2, 0, 0, 1); will-change: transform }
+.seg-thumb.dragging { transition: none }
+.seg-item { position: relative; z-index: 1; flex: 1; text-align: center; font-size: 14px; font-weight: 600; letter-spacing: 0.02em; color: var(--text-muted); cursor: pointer; padding: 8px 0; border-radius: var(--radius-sm); transition: color 0.2s ease }
+.seg-item.active { background-color: transparent; box-shadow: none }
 .amount-display { background-color: var(--bg-secondary); padding: 4px 16px 8px; text-align: center; flex-shrink: 0 }
 .amount-label { font-size: 12px; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 4px }
 .amount-value { font-size: 34px; line-height: 42px; font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums }
@@ -862,7 +982,7 @@ onUnmounted(() => {
 .child-category-scroll { flex: 1; overflow-y: auto; padding: 8px 12px }
 .parent-section { margin-bottom: 16px }
 .parent-section:last-child { margin-bottom: 0 }
-.parent-section-header { display: flex; align-items: center; gap: 8px; padding: 8px 0; margin-bottom: 8px; position: sticky; top: 0; background-color: var(--bg-primary); z-index: 1 }
+.parent-section-header { display: flex; align-items: center; gap: 8px; padding: 8px 0; margin-bottom: 8px }
 .parent-section-icon { width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; color: var(--text-muted) }
 .parent-section-name { font-size: 13px; font-weight: 500; color: var(--text-secondary); white-space: nowrap }
 .parent-section-divider { flex: 1; height: 1px; background: linear-gradient(to right, var(--border-color), transparent); margin-left: 4px }
