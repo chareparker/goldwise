@@ -1,12 +1,7 @@
 {
-  "name": "goldwise",
-  "version": "2.0.0",
-  "description": "存金有道 —— 本地优先的个人记账 Android 应用（Vue 3 + Capacitor）",
-  "license": "AGPL-3.0",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/chareparker/goldwise.git"
-  },
+  "name": "goldwise-frontend",
+  "version": "2.1.0",
+  "description": "记账软件前端H5页面",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -24,6 +19,7 @@
     "test:recent": "node tests/recent-categories.test.js",
     "test:merge": "node tests/transit-merge.test.js",
     "test:merge:drink": "node tests/drink-merge.test.js",
+    "test:defaults": "node tests/default-categories.test.js",
     "test:billing": "node tests/billing-cycle.test.js",
     "test:order": "node tests/tx-order.test.js",
     "test:safety": "node tests/data-safety.test.js",

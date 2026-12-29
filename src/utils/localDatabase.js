@@ -256,8 +256,10 @@ class LocalDatabaseService {
             // 4. 餐饮美食 (一级)
             { id: 10, name: '餐饮美食', type: 'expense', parent_id: null, icon: 'food', color: '#ff5722', sort_order: 10 },
             { id: 11, name: '早午晚餐', type: 'expense', parent_id: 10, icon: 'food', color: '#ff5722', sort_order: 11 },
-            { id: 12, name: '水果零食', type: 'expense', parent_id: 10, icon: 'grocery', color: '#ff7043', sort_order: 12 },
-            { id: 13, name: '腐败聚餐', type: 'expense', parent_id: 10, icon: 'feast', color: '#f4511e', sort_order: 13 },
+            // 水果零食拆分为「水果」「零食」两类（只用于全新用户；已有用户的「水果零食」分类与记录保持不动）
+            { id: 12, name: '水果', type: 'expense', parent_id: 10, icon: 'fruit', color: '#ff7043', sort_order: 12 },
+            { id: 52, name: '零食', type: 'expense', parent_id: 10, icon: 'snack', color: '#ff8a65', sort_order: 13 },
+            { id: 13, name: '腐败聚餐', type: 'expense', parent_id: 10, icon: 'feast', color: '#f4511e', sort_order: 14 },
             
             // 5. 公共交通 (一级)
             { id: 14, name: '公共交通', type: 'expense', parent_id: null, icon: 'subway', color: '#2196f3', sort_order: 14 },
@@ -277,14 +279,13 @@ class LocalDatabaseService {
             { id: 24, name: '衣服裤子', type: 'expense', parent_id: 23, icon: 'clothes', color: '#e91e63', sort_order: 24 },
             { id: 25, name: '鞋帽包包', type: 'expense', parent_id: 23, icon: 'bag', color: '#ec407a', sort_order: 25 },
             
-            // 8. 数码电器 (一级)
-            { id: 26, name: '数码电器', type: 'expense', parent_id: null, icon: 'electronics', color: '#9c27b0', sort_order: 26 },
-            { id: 27, name: '数码装备', type: 'expense', parent_id: 26, icon: 'electronics', color: '#9c27b0', sort_order: 27 },
+            // 8. 家用电器 (一级)
+            { id: 26, name: '家用电器', type: 'expense', parent_id: null, icon: 'appliance', color: '#9c27b0', sort_order: 26 },
+            { id: 27, name: '数码装备', type: 'expense', parent_id: 26, icon: 'game_console', color: '#9c27b0', sort_order: 27 },
             
             // 9. 日常购物 (一级)
             { id: 28, name: '日常购物', type: 'expense', parent_id: null, icon: 'shopping', color: '#673ab7', sort_order: 28 },
             { id: 29, name: '日常用品', type: 'expense', parent_id: 28, icon: 'shopping', color: '#673ab7', sort_order: 29 },
-            { id: 30, name: '书报杂志', type: 'expense', parent_id: 28, icon: 'book', color: '#7e57c2', sort_order: 30 },
             
             // 10. 住房物业 (一级)
             { id: 31, name: '住房物业', type: 'expense', parent_id: null, icon: 'mortgage', color: '#795548', sort_order: 31 },
@@ -292,15 +293,16 @@ class LocalDatabaseService {
             
             // 11. 水电燃气 (一级)
             { id: 33, name: '水电燃气', type: 'expense', parent_id: null, icon: 'utilities', color: '#607d8b', sort_order: 33 },
-            { id: 34, name: '水', type: 'expense', parent_id: 33, icon: 'water', color: '#607d8b', sort_order: 34 },
-            { id: 35, name: '水电煤气', type: 'expense', parent_id: 33, icon: 'utilities', color: '#78909c', sort_order: 35 },
+            { id: 34, name: '水费', type: 'expense', parent_id: 33, icon: 'water', color: '#607d8b', sort_order: 34 },
+            { id: 35, name: '电费', type: 'expense', parent_id: 33, icon: 'electricity', color: '#78909c', sort_order: 35 },
+            { id: 54, name: '燃气费', type: 'expense', parent_id: 33, icon: 'gas', color: '#607d8b', sort_order: 54 },
             
             // 12. 通讯网络 (一级)
-            { id: 36, name: '通讯网络', type: 'expense', parent_id: null, icon: 'mobile', color: '#3f51b5', sort_order: 36 },
+            { id: 36, name: '通讯网络', type: 'expense', parent_id: null, icon: 'network', color: '#3f51b5', sort_order: 36 },
             { id: 37, name: '手机费', type: 'expense', parent_id: 36, icon: 'mobile', color: '#3f51b5', sort_order: 37 },
             
-            // 13. 休闲娱乐 (一级)
-            { id: 38, name: '休闲娱乐', type: 'expense', parent_id: null, icon: 'entertainment', color: '#ff9800', sort_order: 38 },
+            // 13. 休闲玩乐 (一级，原「休闲娱乐」)
+            { id: 38, name: '休闲玩乐', type: 'expense', parent_id: null, icon: 'leisure', color: '#ff9800', sort_order: 38 },
             { id: 39, name: '腐败聚会', type: 'expense', parent_id: 38, icon: 'entertainment', color: '#ff9800', sort_order: 39 },
             { id: 40, name: '旅游度假', type: 'expense', parent_id: 38, icon: 'travel', color: '#ffa726', sort_order: 40 },
             { id: 41, name: '休闲玩乐', type: 'expense', parent_id: 38, icon: 'leisure', color: '#ffb74d', sort_order: 41 },
@@ -308,8 +310,8 @@ class LocalDatabaseService {
             { id: 43, name: '电影', type: 'expense', parent_id: 38, icon: 'movie', color: '#f57c00', sort_order: 43 },
             { id: 44, name: '玩具模型', type: 'expense', parent_id: 38, icon: 'toy', color: '#ef6c00', sort_order: 44 },
             
-            // 14. 医疗健康 (一级)
-            { id: 45, name: '医疗健康', type: 'expense', parent_id: null, icon: 'medicine', color: '#f44336', sort_order: 45 },
+            // 14. 治疗费 (一级，原「医疗健康」)
+            { id: 45, name: '治疗费', type: 'expense', parent_id: null, icon: 'medicine', color: '#f44336', sort_order: 45 },
             { id: 46, name: '药品费', type: 'expense', parent_id: 45, icon: 'medicine', color: '#f44336', sort_order: 46 },
             { id: 47, name: '医疗保险', type: 'expense', parent_id: 45, icon: 'insurance', color: '#ef5350', sort_order: 47 },
             
@@ -319,7 +321,11 @@ class LocalDatabaseService {
             
             // 16. 快递邮寄 (一级)
             { id: 50, name: '快递邮寄', type: 'expense', parent_id: null, icon: 'express', color: '#00bcd4', sort_order: 50 },
-            { id: 51, name: '邮寄费', type: 'expense', parent_id: 50, icon: 'express', color: '#00bcd4', sort_order: 51 }
+            { id: 51, name: '邮寄费', type: 'expense', parent_id: 50, icon: 'express', color: '#00bcd4', sort_order: 51 },
+
+            // 17. 教育学习 (一级：书报杂志归入此类)
+            { id: 53, name: '教育学习', type: 'expense', parent_id: null, icon: 'education', color: '#7e57c2', sort_order: 53 },
+            { id: 30, name: '书报杂志', type: 'expense', parent_id: 53, icon: 'book', color: '#7e57c2', sort_order: 30 }
         ];
 
         // 默认账户

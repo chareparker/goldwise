@@ -31,6 +31,7 @@ import DesktopLayout from './components/DesktopLayout.vue'
 import Toast from './components/Toast.vue'
 import { gestureHandler } from './utils/gesture'
 import { hapticFeedback } from './utils/haptic'
+import { ensureDbInitialized } from './api/db.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -94,6 +95,9 @@ onMounted(() => {
   gestureHandler.bindSwipeRight(handleSwipeRight)
   window.addEventListener('resize', handleResize)
   window.addEventListener('keydown', handleGlobalEnter, true)
+  // 任何入口（包括恢复数据后重载直接停在设置页）都保证库已加载：
+  // 之前只有记账页/接口请求才会 init，停在设置页时备份会导出空库
+  ensureDbInitialized().catch((err) => console.error('[App] 数据库初始化失败:', err))
 })
 
 onUnmounted(() => {

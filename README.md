@@ -13,10 +13,10 @@
 
 ## 下载安装
 
-- 最新版本：**v2.0**（versionCode 11）
-- 安装包下载：[GoldWise-v2.0-release.apk](https://github.com/chareparker/goldwise/releases/download/v2.0/GoldWise-v2.0-release.apk)（GitHub Releases）
-- 从 v1.5 到 v2.0 升级了哪些内容：见 [RELEASE_NOTES.md](RELEASE_NOTES.md)
-- 本仓库同时为历史版本保留了 `backup/v1.6` ~ `backup/v2.0` 等源码快照分支
+- 最新版本：**v2.1**（versionCode 12）
+- 安装包下载：[GoldWise-v2.1-release.apk](https://github.com/chareparker/goldwise/releases/download/v2.1/GoldWise-v2.1-release.apk)（GitHub Releases）
+- v2.1 相比 v2.0 升级了哪些内容：见 [RELEASE_NOTES.md](RELEASE_NOTES.md)（v2.0 的更新说明见 [v2.0 Release](https://github.com/chareparker/goldwise/releases/tag/v2.0)）
+- 本仓库同时为历史版本保留了 `backup/v1.6` ~ `backup/v2.1` 等源码快照分支
 
 > 安装包只包含 `arm64-v8a` 原生库与离线语音模型（约 111 MB）。升级覆盖安装不会清除已有数据，建议升级前在设置页导出一次 JSON 备份。
 
@@ -209,6 +209,7 @@ npm run test:e2e      # Playwright E2E
 
 | 版本 | 主要内容 |
 |------|----------|
+| v2.1 | 全新用户默认分类调整（水果/零食拆分、家用电器、治疗费、书报杂志入教育学习、水电煤拆三项、休闲玩乐合并）；新增 8 枚图标并修正 3 枚镂空；修复备份/恢复空备份与指针滞后问题（已有用户数据不动） |
 | v2.0 | 11 枚新分类图标接入并自动替换 10 个分类；「烟酒茶」并入「饮料」；数据迁移至 schema v4 |
 | v1.9 | 分类选择顶部「近期使用过的」；语音解析修复 + 本地离线语义分类模型；合并重复的「公共交通」分类 |
 | v1.8 | 修复流水页顶部日期行被遮挡与删除按钮漏红边；统一顶栏、设置页与记账/编辑页视觉细节 |
@@ -221,7 +222,7 @@ npm run test:e2e      # Playwright E2E
 | v1.1 | 统计页与记账周期联动；饼图改为手风琴式展开；结余统计聚合修复 |
 | v1.0 | Android 首个版本，纯本地运行 + 文件备份 |
 
-更详细的变更记录见 [CHANGELOG.md](CHANGELOG.md)；相较 v1.5 的完整升级说明见 [RELEASE_NOTES.md](RELEASE_NOTES.md)。
+更详细的变更记录见 [CHANGELOG.md](CHANGELOG.md)；v2.1 相比 v2.0 的更新说明见 [RELEASE_NOTES.md](RELEASE_NOTES.md)（v2.0 相比 v1.5 的见 [v2.0 Release](https://github.com/chareparker/goldwise/releases/tag/v2.0)）。
 
 ---
 

@@ -333,6 +333,38 @@ export const presetIcons = {
     name: '高速费',
     svg: '<i class="si si-highway_toll"></i>'
   },
+  fruit: {
+    name: '水果',
+    svg: '<i class="si si-fruit"></i>'
+  },
+  snack: {
+    name: '零食',
+    svg: '<i class="si si-snack"></i>'
+  },
+  appliance: {
+    name: '家用电器',
+    svg: '<i class="si si-appliance"></i>'
+  },
+  game_console: {
+    name: '游戏机',
+    svg: '<i class="si si-game_console"></i>'
+  },
+  network: {
+    name: '信号塔',
+    svg: '<i class="si si-network"></i>'
+  },
+  gamepad: {
+    name: '游戏手柄',
+    svg: '<i class="si si-gamepad"></i>'
+  },
+  electricity: {
+    name: '闪电',
+    svg: '<i class="si si-electricity"></i>'
+  },
+  gas: {
+    name: '火焰',
+    svg: '<i class="si si-gas"></i>'
+  },
   other: {
     name: '其他',
     svg: '<i class="si si-other"></i>'

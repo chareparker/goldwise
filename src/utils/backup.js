@@ -26,6 +26,16 @@ class BackupService {
 
   async exportDatabase() {
     try {
+      // 备份前必须确保库已加载：恢复数据后页面重载会停在设置页，若此时还没人调用过
+      // init()，localDatabaseService.data 还是空壳，直接导出会把 0 条分类/0 条流水的
+      // 空备份写进 Documents，还会把「最近备份」指针指过去并轮换掉真正有用的旧备份。
+      const { ensureDbInitialized } = await import('../api/db.js');
+      await ensureDbInitialized();
+      const d = localDatabaseService.data || {};
+      const hasData = (d.categories && d.categories.length) || (d.accounts && d.accounts.length) || (d.transactions && d.transactions.length);
+      if (!hasData) {
+        return { success: false, message: '数据库尚未加载或为空，已取消备份' };
+      }
       const result = await this._exportNative();
       if (result.success) {
         return result;
@@ -73,14 +83,32 @@ class BackupService {
     try {
       allFilesGranted = await checkAllFilesAccess();
       const dbData = localDatabaseService.exportData();
-      const keys = this._collectLocalStorage();
 
       txCount = dbData.transactions ? dbData.transactions.length : 0;
       totalCount = Object.values(dbData).reduce((s, a) => Array.isArray(a) ? s + a.length : s, 0);
 
+      const now = new Date();
+      const dateStr = now.toISOString().split('T')[0];
+      const timeStr = now.toTimeString().slice(0, 8).replace(/:/g, '-');
+      const tsFileName = `goldwise_backup_${dateStr}_${timeStr}.json`;
+
+      // 采集 localStorage 快照时，把「最近备份」指针和备份清单替换成本次备份：
+      // 原先先采集、写文件后才更新指针，备份里记的是上一份（更旧）的文件名，
+      // 恢复这份备份后指针会往回退一格 —— 「从最近备份恢复」指向的并不是刚恢复的那份。
+      const prevList = JSON.parse(localStorage.getItem('goldwise_backup_files') || '[]');
+      const nextList = prevList.concat(tsFileName);
+      // 轮换后真正会留下的清单（含本次）；快照里存的就是它，恢复后清单与实际文件一一对应
+      const keepList = nextList.length > this.maxAutoBackups
+        ? nextList.slice(nextList.length - this.maxAutoBackups)
+        : nextList;
+      const keys = this._collectLocalStorage().filter(k =>
+        k.key !== 'goldwise_latest_backup' && k.key !== 'goldwise_backup_files');
+      keys.push({ key: 'goldwise_latest_backup', value: tsFileName });
+      keys.push({ key: 'goldwise_backup_files', value: JSON.stringify(keepList) });
+
       const backup = {
         version: '2.1',
-        timestamp: new Date().toISOString(),
+        timestamp: now.toISOString(),
         tables: dbData,
         localStorage: keys
       };
@@ -91,11 +119,6 @@ class BackupService {
       let binary = '';
       bytes.forEach(byte => binary += String.fromCharCode(byte));
       base64Data = btoa(binary);
-
-      const now = new Date();
-      const dateStr = now.toISOString().split('T')[0];
-      const timeStr = now.toTimeString().slice(0, 8).replace(/:/g, '-');
-      const tsFileName = `goldwise_backup_${dateStr}_${timeStr}.json`;
 
       // 没有「所有文件访问」权限时公共目录必然写不进去（targetSdk 30+ 系统不再放行），
       // 直接走下面的私有目录兜底，省一次注定失败的 IO
@@ -116,10 +139,9 @@ class BackupService {
 
       localStorage.setItem('goldwise_latest_backup', tsFileName);
 
-      const prevList = JSON.parse(localStorage.getItem('goldwise_backup_files') || '[]');
-      prevList.push(tsFileName);
-      if (prevList.length > this.maxAutoBackups) {
-        const toDelete = prevList.splice(0, prevList.length - this.maxAutoBackups);
+      // 写盘成功后再轮换旧备份（保留最近 maxAutoBackups 份，含本次）
+      if (nextList.length > this.maxAutoBackups) {
+        const toDelete = nextList.slice(0, nextList.length - this.maxAutoBackups);
         for (const fn of toDelete) {
           try {
             await Filesystem.deleteFile({
@@ -129,7 +151,7 @@ class BackupService {
           } catch (e) {}
         }
       }
-      localStorage.setItem('goldwise_backup_files', JSON.stringify(prevList));
+      localStorage.setItem('goldwise_backup_files', JSON.stringify(keepList));
 
       try {
         await Filesystem.mkdir({
@@ -264,6 +286,13 @@ class BackupService {
     if (!dbData.categories && !dbData.accounts && !dbData.transactions) {
       const keys = Object.keys(dbData || {});
       return { success: false, message: '备份文件中没有有效数据（字段: ' + keys.join(',') + '）\n文件: ' + fileName };
+    }
+
+    // 空备份（0 分类、0 账户、0 流水）拿来恢复只会把现有数据清空，直接拒绝。
+    // 正常情况下即使刚安装也有默认分类，真正的空库备份不该出现。
+    const tableCount = (k) => (Array.isArray(dbData[k]) ? dbData[k].length : 0);
+    if (tableCount('categories') + tableCount('accounts') + tableCount('transactions') === 0) {
+      return { success: false, message: '备份文件里没有任何分类、账户或流水，已拒绝导入以免清空现有数据\n文件: ' + fileName };
     }
 
     try {

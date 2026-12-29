@@ -59,6 +59,8 @@ const nodeSuites = [
   ['recent-categories.test.js', '第三部分补充：最近使用分类排序测试'],
   ['transit-merge.test.js', '第三部分补充：公共交通重复分类合并（升级/恢复/幂等）'],
   ['drink-merge.test.js', '第三部分补充：烟酒茶并入饮料 + 手动分类新图标（升级/恢复/幂等）'],
+  ['default-categories.test.js', '第三部分补充：v2.1 默认分类结构（仅全新用户）与旧用户数据保护'],
+  ['backup-guard.test.js', '第三部分补充：v2.1 备份/恢复防护（空库不导出、空备份不导入）'],
   ['data-safety.test.js', '第四部分：数据安全专项（损坏/配额/回滚）']
 ]
 
