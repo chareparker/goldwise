@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- 背景：蓝色渐变圆角矩形 -->
+  <defs>
+    <linearGradient id="bg2" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5B8DEF"/>
+      <stop offset="100%" stop-color="#3D66D9"/>
+    </linearGradient>
+    <linearGradient id="pageGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#F0F4FF"/>
+      <stop offset="100%" stop-color="#E2E8F8"/>
+    </linearGradient>
+    <linearGradient id="coverGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#4A78E0"/>
+      <stop offset="100%" stop-color="#5B8DEF"/>
+    </linearGradient>
+    <filter id="softShadow2">
+      <feDropShadow dx="2" dy="4" stdDeviation="6" flood-color="#1A2B5A" flood-opacity="0.2"/>
+    </filter>
+  </defs>
+  
+  <rect width="512" height="512" rx="120" ry="120" fill="url(#bg2)"/>
+  
+  <!-- 账本整体 -->
+  <g filter="url(#softShadow2)" transform="translate(106, 96)">
+    <!-- 左侧封面 -->
+    <rect x="0" y="0" width="120" height="320" rx="16" fill="url(#coverGrad)"/>
+    
+    <!-- 右侧页面 -->
+    <path d="M 120,0 L 280,0 Q 300,0 300,20 L 300,300 Q 300,320 280,320 L 120,320 Z" fill="url(#pageGrad)"/>
+    
+    <!-- 页面折痕线 -->
+    <line x1="120" y1="0" x2="120" y2="320" stroke="#D0DAF0" stroke-width="2"/>
+    
+    <!-- 右上角折角 -->
+    <path d="M 300,0 L 300,60 Q 300,80 280,80 L 220,80 L 300,0 Z" fill="white" opacity="0.6"/>
+    
+    <!-- 三条横线 -->
+    <line x1="140" y1="80" x2="260" y2="80" stroke="#B8C6E0" stroke-width="3" stroke-linecap="round"/>
+    <line x1="140" y1="140" x2="260" y2="140" stroke="#B8C6E0" stroke-width="3" stroke-linecap="round"/>
+    <line x1="140" y1="200" x2="220" y2="200" stroke="#B8C6E0" stroke-width="3" stroke-linecap="round"/>
+    
+    <!-- 装饰小方块（模拟表格） -->
+    <rect x="140" y="240" width="40" height="16" rx="4" fill="#9BB0D8" opacity="0.5"/>
+    <rect x="190" y="240" width="60" height="16" rx="4" fill="#9BB0D8" opacity="0.3"/>
+    <rect x="140" y="270" width="50" height="16" rx="4" fill="#9BB0D8" opacity="0.5"/>
+    <rect x="200" y="270" width="50" height="16" rx="4" fill="#9BB0D8" opacity="0.3"/>
+  </g>
+</svg>

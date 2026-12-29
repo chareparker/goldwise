@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>记账App图标设计方案</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      background: linear-gradient(135deg, #f0f4f8 0%, #e2e8f0 100%);
+      min-height: 100vh;
+      padding: 40px 20px;
+    }
+    
+    .header {
+      text-align: center;
+      margin-bottom: 60px;
+    }
+    
+    .header h1 {
+      font-size: 36px;
+      font-weight: 700;
+      color: #1e293b;
+      margin-bottom: 16px;
+    }
+    
+    .header p {
+      font-size: 18px;
+      color: #64748b;
+    }
+    
+    .gallery {
+      max-width: 1400px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 40px;
+      padding: 20px;
+    }
+    
+    .card {
+      background: white;
+      border-radius: 24px;
+      padding: 32px;
+      box-shadow: 0 10px 40px rgba(0, 0, 0, 0.08);
+      transition: transform 0.3s ease, box-shadow 0.3s ease;
+    }
+    
+    .card:hover {
+      transform: translateY(-8px);
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.12);
+    }
+    
+    .card-icon {
+      display: flex;
+      justify-content: center;
+      margin-bottom: 24px;
+    }
+    
+    .card-icon svg {
+      width: 256px;
+      height: 256px;
+      filter: drop-shadow(0 8px 24px rgba(0, 0, 0, 0.1));
+    }
+    
+    .card-content {
+      text-align: center;
+    }
+    
+    .card-number {
+      display: inline-block;
+      width: 40px;
+      height: 40px;
+      line-height: 40px;
+      background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+      color: white;
+      border-radius: 50%;
+      font-size: 18px;
+      font-weight: 600;
+      margin-bottom: 16px;
+    }
+    
+    .card-title {
+      font-size: 22px;
+      font-weight: 600;
+      color: #1e293b;
+      margin-bottom: 12px;
+    }
+    
+    .card-desc {
+      font-size: 15px;
+      color: #64748b;
+      line-height: 1.6;
+    }
+    
+    .card-tags {
+      display: flex;
+      gap: 8px;
+      justify-content: center;
+      margin-top: 16px;
+      flex-wrap: wrap;
+    }
+    
+    .tag {
+      padding: 6px 12px;
+      background: #f1f5f9;
+      color: #475569;
+      border-radius: 20px;
+      font-size: 13px;
+    }
+    
+    .footer {
+      text-align: center;
+      margin-top: 60px;
+      color: #94a3b8;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>记账App图标设计方案</h1>
+    <p>5款精心设计的图标方案 - 512x512 圆角矩形</p>
+  </div>
+  
+  <div class="gallery">
+    <!-- 方案一 -->
+    <div class="card">
+      <div class="card-icon">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+          <defs>
+            <linearGradient id="bg1" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#4F6AF6"/>
+              <stop offset="100%" stop-color="#3B5BDB"/>
+            </linearGradient>
+          </defs>
+          <rect width="512" height="512" rx="120" ry="120" fill="url(#bg1)"/>
+          <circle cx="256" cy="246" r="153" fill="none" stroke="white" stroke-width="32" opacity="0.95"/>
+          <circle cx="256" cy="246" r="117" fill="none" stroke="white" stroke-width="3" opacity="0.3"/>
+          <g transform="translate(256, 246) rotate(15)">
+            <rect x="-14" y="-60" width="28" height="120" rx="14" fill="white"/>
+            <rect x="-60" y="-14" width="120" height="28" rx="14" fill="white"/>
+          </g>
+        </svg>
+      </div>
+      <div class="card-content">
+        <span class="card-number">1</span>
+        <div class="card-title">极简硬币 + 加号</div>
+        <div class="card-desc">深蓝色渐变背景，白色硬币圆环占60%，中间白色加号旋转15度</div>
+        <div class="card-tags">
+          <span class="tag">极简</span>
+          <span class="tag">扁平设计</span>
+          <span class="tag">高对比</span>
+        </div>
+      </div>
+    </div>
+    
+    <!-- 方案二 -->
+    <div class="card">
+      <div class="card-icon">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+          <defs>
+            <linearGradient id="bg2" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#5B8DEF"/>
+              <stop offset="100%" stop-color="#3D66D9"/>
+            </linearGradient>
+            <linearGradient id="pageGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#F0F4FF"/>
+              <stop offset="100%" stop-color="#E2E8F8"/>
+            </linearGradient>
+            <linearGradient id="coverGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#4A78E0"/>
+              <stop offset="100%" stop-color="#5B8DEF"/>
+            </linearGradient>
+            <filter id="softShadow2">
+              <feDropShadow dx="2" dy="4" stdDeviation="6" flood-color="#1A2B5A" flood-opacity="0.2"/>
+            </filter>
+          </defs>
+          <rect width="512" height="512" rx="120" ry="120" fill="url(#bg2)"/>
+          <g filter="url(#softShadow2)" transform="translate(106, 96)">
+            <rect x="0" y="0" width="120" height="320" rx="16" fill="url(#coverGrad)"/>
+            <path d="M 120,0 L 280,0 Q 300,0 300,20 L 300,300 Q 300,320 280,320 L 120,320 Z" fill="url(#pageGrad)"/>
+            <line x1="120" y1="0" x2="120" y2="320" stroke="#D0DAF0" stroke-width="2"/>
+            <path d="M 300,0 L 300,60 Q 300,80 280,80 L 220,80 L 300,0 Z" fill="white" opacity="0.6"/>
+            <line x1="140" y1="80" x2="260" y2="80" stroke="#B8C6E0" stroke-width="3" stroke-linecap="round"/>
+            <line x1="140" y1="140" x2="260" y2="140" stroke="#B8C6E0" stroke-width="3" stroke-linecap="round"/>
+            <line x1="140" y1="200" x2="220" y2="200" stroke="#B8C6E0" stroke-width="3" stroke-linecap="round"/>
+            <rect x="140" y="240" width="40" height="16" rx="4" fill="#9BB0D8" opacity="0.5"/>
+            <rect x="190" y="240" width="60" height="16" rx="4" fill="#9BB0D8" opacity="0.3"/>
+            <rect x="140" y="270" width="50" height="16" rx="4" fill="#9BB0D8" opacity="0.5"/>
+            <rect x="200" y="270" width="50" height="16" rx="4" fill="#9BB0D8" opacity="0.3"/>
+          </g>
+        </svg>
+      </div>
+      <div class="card-content">
+        <span class="card-number">2</span>
+        <div class="card-title">渐变账单本</div>
+        <div class="card-desc">蓝色渐变背景，白色账本含左侧封面、右侧翻页、三条横线和右上角折角</div>
+        <div class="card-tags">
+          <span class="tag">微渐变</span>
+          <span class="tag">轻拟物</span>
+          <span class="tag">细节丰富</span>
+        </div>
+      </div>
+    </div>
+    
+    <!-- 方案三 -->
+    <div class="card">
+      <div class="card-icon">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+          <defs>
+            <linearGradient id="bg3" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#ECFDF5"/>
+              <stop offset="100%" stop-color="#D1FAE5"/>
+            </linearGradient>
+            <linearGradient id="coinBottom" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="#22C55E"/>
+              <stop offset="100%" stop-color="#15803D"/>
+            </linearGradient>
+            <linearGradient id="coinMiddle" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="#16A34A"/>
+              <stop offset="100%" stop-color="#166534"/>
+            </linearGradient>
+            <linearGradient id="coinTop" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="#0EA44A"/>
+              <stop offset="100%" stop-color="#0D8A3A"/>
+            </linearGradient>
+            <linearGradient id="arrowGrad" x1="0%" y1="100%" x2="0%" y2="0%">
+              <stop offset="0%" stop-color="#FBBF24"/>
+              <stop offset="100%" stop-color="#F59E0B"/>
+            </linearGradient>
+            <filter id="coinShadow">
+              <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#166534" flood-opacity="0.25"/>
+            </filter>
+          </defs>
+          <rect width="512" height="512" rx="120" ry="120" fill="url(#bg3)"/>
+          <g filter="url(#coinShadow)" transform="translate(256, 360)">
+            <ellipse cx="0" cy="0" rx="140" ry="50" fill="url(#coinBottom)"/>
+            <ellipse cx="0" cy="-12" rx="140" ry="50" fill="none" stroke="#4ADE80" stroke-width="2" opacity="0.3"/>
+            <ellipse cx="0" cy="0" rx="110" ry="35" fill="none" stroke="#4ADE80" stroke-width="1.5" opacity="0.4"/>
+          </g>
+          <g filter="url(#coinShadow)" transform="translate(256, 310)">
+            <ellipse cx="0" cy="0" rx="120" ry="42" fill="url(#coinMiddle)"/>
+            <ellipse cx="0" cy="-10" rx="120" ry="42" fill="none" stroke="#86EFAC" stroke-width="2" opacity="0.3"/>
+            <ellipse cx="0" cy="0" rx="95" ry="30" fill="none" stroke="#86EFAC" stroke-width="1.5" opacity="0.4"/>
+          </g>
+          <g filter="url(#coinShadow)" transform="translate(256, 260)">
+            <ellipse cx="0" cy="0" rx="100" ry="36" fill="url(#coinTop)"/>
+            <ellipse cx="0" cy="-8" rx="100" ry="36" fill="none" stroke="#BBF7D0" stroke-width="2" opacity="0.4"/>
+            <ellipse cx="0" cy="0" rx="75" ry="24" fill="none" stroke="#BBF7D0" stroke-width="1.5" opacity="0.5"/>
+          </g>
+          <g transform="translate(256, 160)">
+            <text x="0" y="0" font-family="Arial, sans-serif" font-size="64" font-weight="bold" fill="white" text-anchor="middle" dominant-baseline="central">¥</text>
+          </g>
+          <g transform="translate(370, 240)" opacity="0.85">
+            <path d="M 0,80 L 0,10 M 0,10 L 30,40 M 0,10 L -30,40" stroke="url(#arrowGrad)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+            <circle cx="0" cy="80" r="4" fill="#F59E0B"/>
+          </g>
+        </svg>
+      </div>
+      <div class="card-content">
+        <span class="card-number">3</span>
+        <div class="card-title">几何钱币堆叠</div>
+        <div class="card-desc">浅绿色背景，翡翠绿三层堆叠椭圆钱币，顶部白色¥符号，右侧上升箭头</div>
+        <div class="card-tags">
+          <span class="tag">等距2.5D</span>
+          <span class="tag">堆叠效果</span>
+          <span class="tag">增长寓意</span>
+        </div>
+      </div>
+    </div>
+    
+    <!-- 方案四 -->
+    <div class="card">
+      <div class="card-icon">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+          <defs>
+            <linearGradient id="bg4" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#F5F3FF"/>
+              <stop offset="100%" stop-color="#EDE9FE"/>
+            </linearGradient>
+            <filter id="ringShadow4">
+              <feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#6D28D9" flood-opacity="0.12"/>
+            </filter>
+          </defs>
+          <rect width="512" height="512" rx="120" ry="120" fill="url(#bg4)"/>
+          <g filter="url(#ringShadow4)">
+            <circle cx="256" cy="256" r="140" fill="none" stroke="#6366F1" stroke-width="40" 
+                    stroke-dasharray="395.84 483.81" transform="rotate(-90 256 256)"/>
+            <circle cx="256" cy="256" r="140" fill="none" stroke="#F59E0B" stroke-width="40" 
+                    stroke-dasharray="263.89 615.76" stroke-dashoffset="-395.84" transform="rotate(-90 256 256)"/>
+            <circle cx="256" cy="256" r="140" fill="none" stroke="#10B981" stroke-width="40" 
+                    stroke-dasharray="219.91 659.74" stroke-dashoffset="-659.73" transform="rotate(-90 256 256)"/>
+            <circle cx="256" cy="256" r="162" fill="none" stroke="#DDD6FE" stroke-width="1.5" opacity="0.4"/>
+            <circle cx="256" cy="256" r="118" fill="none" stroke="#DDD6FE" stroke-width="1.5" opacity="0.4"/>
+            <line x1="256" y1="96" x2="256" y2="106" stroke="#A78BFA" stroke-width="2" opacity="0.5"/>
+            <line x1="416" y1="256" x2="406" y2="256" stroke="#A78BFA" stroke-width="2" opacity="0.5"/>
+            <line x1="256" y1="416" x2="256" y2="406" stroke="#A78BFA" stroke-width="2" opacity="0.5"/>
+            <line x1="96" y1="256" x2="106" y2="256" stroke="#A78BFA" stroke-width="2" opacity="0.5"/>
+          </g>
+          <text x="256" y="260" font-family="Arial, sans-serif" font-size="72" font-weight="bold" fill="white" text-anchor="middle">¥</text>
+        </svg>
+      </div>
+      <div class="card-content">
+        <span class="card-number">4</span>
+        <div class="card-title">圆形数据环</div>
+        <div class="card-desc">极浅紫色背景，三色圆环（蓝45%、琥珀30%、绿25%），中心白色¥符号</div>
+        <div class="card-tags">
+          <span class="tag">数据可视化</span>
+          <span class="tag">环形图表</span>
+          <span class="tag">现代感</span>
+        </div>
+      </div>
+    </div>
+    
+    <!-- 方案五 -->
+    <div class="card">
+      <div class="card-icon">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+          <defs>
+            <linearGradient id="bg5" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#EEF2FF"/>
+              <stop offset="100%" stop-color="#E0E7FF"/>
+            </linearGradient>
+            <linearGradient id="piggyGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.85"/>
+              <stop offset="100%" stop-color="#6D28D9" stop-opacity="0.9"/>
+            </linearGradient>
+            <linearGradient id="coinGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#FCD34D"/>
+              <stop offset="50%" stop-color="#F59E0B"/>
+              <stop offset="100%" stop-color="#D97706"/>
+            </linearGradient>
+            <linearGradient id="glassHighlight" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="white" stop-opacity="0.5"/>
+              <stop offset="100%" stop-color="white" stop-opacity="0"/>
+            </linearGradient>
+            <filter id="piggyShadow">
+              <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#5B21B6" flood-opacity="0.2"/>
+            </filter>
+            <filter id="coinShadow5">
+              <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#92400E" flood-opacity="0.25"/>
+            </filter>
+          </defs>
+          <rect width="512" height="512" rx="120" ry="120" fill="url(#bg5)"/>
+          <g filter="url(#piggyShadow)">
+            <ellipse cx="256" cy="310" rx="130" ry="110" fill="url(#piggyGrad)"/>
+            <ellipse cx="256" cy="310" rx="126" ry="106" fill="none" stroke="white" stroke-width="2" opacity="0.2"/>
+            <path d="M 156,280 Q 156,220 256,210 Q 356,220 356,280 Z" fill="url(#piggyGrad)"/>
+            <rect x="236" y="215" width="40" height="16" rx="8" fill="#4C1D95" opacity="0.8"/>
+            <rect x="240" y="218" width="32" height="10" rx="5" fill="#3B0764" opacity="0.6"/>
+            <ellipse cx="256" cy="420" rx="100" ry="15" fill="#5B21B6" opacity="0.3"/>
+          </g>
+          <g filter="url(#coinShadow5)" transform="translate(256, 170)">
+            <ellipse cx="0" cy="0" rx="38" ry="38" fill="url(#coinGrad)"/>
+            <ellipse cx="0" cy="-2" rx="38" ry="38" fill="url(#coinGrad)"/>
+            <ellipse cx="0" cy="4" rx="38" ry="8" fill="#D97706"/>
+            <ellipse cx="0" cy="0" rx="28" ry="28" fill="none" stroke="#FDE68A" stroke-width="2" opacity="0.6"/>
+            <text x="0" y="2" font-family="Arial, sans-serif" font-size="28" font-weight="bold" fill="#92400E" text-anchor="middle">¥</text>
+          </g>
+          <g transform="translate(330, 210) scale(0.5)" filter="url(#coinShadow5)">
+            <ellipse cx="0" cy="0" rx="38" ry="38" fill="url(#coinGrad)"/>
+            <ellipse cx="0" cy="4" rx="38" ry="8" fill="#D97706"/>
+            <text x="0" y="2" font-family="Arial, sans-serif" font-size="28" font-weight="bold" fill="#92400E" text-anchor="middle">¥</text>
+          </g>
+          <ellipse cx="200" cy="260" rx="60" ry="45" fill="url(#glassHighlight)" transform="rotate(-20 200 260)"/>
+          <ellipse cx="340" cy="290" rx="25" ry="35" fill="white" opacity="0.1" transform="rotate(15 340 290)"/>
+        </svg>
+      </div>
+      <div class="card-content">
+        <span class="card-number">5</span>
+        <div class="card-title">玻璃拟态存钱罐</div>
+        <div class="card-desc">浅紫蓝渐变背景，紫色渐变椭圆存钱罐，顶部投币口，半悬空金色硬币，左上白色高光</div>
+        <div class="card-tags">
+          <span class="tag">玻璃拟态</span>
+          <span class="tag">存钱罐</span>
+          <span class="tag">现代趋势</span>
+        </div>
+      </div>
+    </div>
+  </div>
+  
+  <div class="footer">
+    <p>记账App图标设计方案 - 共5款 - 尺寸 512x512 - 圆角矩形背景</p>
+  </div>
+</body>
+</html>

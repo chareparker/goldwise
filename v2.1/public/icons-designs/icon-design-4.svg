@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- 背景：极浅紫色渐变圆角矩形 -->
+  <defs>
+    <linearGradient id="bg4" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F5F3FF"/>
+      <stop offset="100%" stop-color="#EDE9FE"/>
+    </linearGradient>
+    <filter id="ringShadow4">
+      <feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#6D28D9" flood-opacity="0.12"/>
+    </filter>
+  </defs>
+  
+  <rect width="512" height="512" rx="120" ry="120" fill="url(#bg4)"/>
+  
+  <!-- 三色圆环（45%蓝 + 30%琥珀 + 25%绿） -->
+  <!-- 周长 = 2*PI*140 = 879.65 -->
+  <!-- 蓝色: 879.65*0.45 = 395.84, 琥珀: 879.65*0.30 = 263.89, 绿色: 879.65*0.25 = 219.91 -->
+  <!-- 使用 stroke-dasharray 实现分段圆环 -->
+  <g filter="url(#ringShadow4)">
+    <!-- 蓝色段 45% -->
+    <circle cx="256" cy="256" r="140" fill="none" stroke="#6366F1" stroke-width="40" 
+            stroke-dasharray="395.84 483.81" transform="rotate(-90 256 256)"/>
+    <!-- 琥珀色段 30% -->
+    <circle cx="256" cy="256" r="140" fill="none" stroke="#F59E0B" stroke-width="40" 
+            stroke-dasharray="263.89 615.76" stroke-dashoffset="-395.84" transform="rotate(-90 256 256)"/>
+    <!-- 绿色段 25% -->
+    <circle cx="256" cy="256" r="140" fill="none" stroke="#10B981" stroke-width="40" 
+            stroke-dasharray="219.91 659.74" stroke-dashoffset="-659.73" transform="rotate(-90 256 256)"/>
+    
+    <!-- 内外装饰环 -->
+    <circle cx="256" cy="256" r="162" fill="none" stroke="#DDD6FE" stroke-width="1.5" opacity="0.4"/>
+    <circle cx="256" cy="256" r="118" fill="none" stroke="#DDD6FE" stroke-width="1.5" opacity="0.4"/>
+    
+    <!-- 刻度标记 -->
+    <line x1="256" y1="96" x2="256" y2="106" stroke="#A78BFA" stroke-width="2" opacity="0.5"/>
+    <line x1="416" y1="256" x2="406" y2="256" stroke="#A78BFA" stroke-width="2" opacity="0.5"/>
+    <line x1="256" y1="416" x2="256" y2="406" stroke="#A78BFA" stroke-width="2" opacity="0.5"/>
+    <line x1="96" y1="256" x2="106" y2="256" stroke="#A78BFA" stroke-width="2" opacity="0.5"/>
+  </g>
+  
+  <!-- 中心白色¥符号 -->
+  <text x="256" y="260" font-family="Arial, sans-serif" font-size="72" font-weight="bold" fill="white" text-anchor="middle">¥</text>
+</svg>

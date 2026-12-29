@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- 背景：浅紫蓝渐变圆角矩形 -->
+  <defs>
+    <linearGradient id="bg5" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#EEF2FF"/>
+      <stop offset="100%" stop-color="#E0E7FF"/>
+    </linearGradient>
+    
+    <!-- 存钱罐紫色渐变 -->
+    <linearGradient id="piggyGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#6D28D9" stop-opacity="0.9"/>
+    </linearGradient>
+    
+    <!-- 金色硬币渐变 -->
+    <linearGradient id="coinGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FCD34D"/>
+      <stop offset="50%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#D97706"/>
+    </linearGradient>
+    
+    <!-- 玻璃拟态高光 -->
+    <linearGradient id="glassHighlight" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="white" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="white" stop-opacity="0"/>
+    </linearGradient>
+    
+    <filter id="piggyShadow">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#5B21B6" flood-opacity="0.2"/>
+    </filter>
+    
+    <filter id="coinShadow5">
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#92400E" flood-opacity="0.25"/>
+    </filter>
+  </defs>
+  
+  <rect width="512" height="512" rx="120" ry="120" fill="url(#bg5)"/>
+  
+  <!-- 玻璃拟态存钱罐主体 -->
+  <g filter="url(#piggyShadow)">
+    <!-- 罐身（椭圆） -->
+    <ellipse cx="256" cy="310" rx="130" ry="110" fill="url(#piggyGrad)"/>
+    
+    <!-- 玻璃拟态效果 - 内部透明层 -->
+    <ellipse cx="256" cy="310" rx="126" ry="106" fill="none" stroke="white" stroke-width="2" opacity="0.2"/>
+    
+    <!-- 顶部圆顶 -->
+    <path d="M 156,280 Q 156,220 256,210 Q 356,220 356,280 Z" fill="url(#piggyGrad)"/>
+    
+    <!-- 投币口 -->
+    <rect x="236" y="215" width="40" height="16" rx="8" fill="#4C1D95" opacity="0.8"/>
+    <rect x="240" y="218" width="32" height="10" rx="5" fill="#3B0764" opacity="0.6"/>
+    
+    <!-- 罐底 -->
+    <ellipse cx="256" cy="420" rx="100" ry="15" fill="#5B21B6" opacity="0.3"/>
+  </g>
+  
+  <!-- 半悬空金色硬币 -->
+  <g filter="url(#coinShadow5)" transform="translate(256, 170)">
+    <!-- 硬币主体 -->
+    <ellipse cx="0" cy="0" rx="38" ry="38" fill="url(#coinGrad)"/>
+    <ellipse cx="0" cy="-2" rx="38" ry="38" fill="url(#coinGrad)"/>
+    <!-- 硬币边缘 -->
+    <ellipse cx="0" cy="4" rx="38" ry="8" fill="#D97706"/>
+    <!-- 硬币内圈 -->
+    <ellipse cx="0" cy="0" rx="28" ry="28" fill="none" stroke="#FDE68A" stroke-width="2" opacity="0.6"/>
+    <!-- ¥符号 -->
+    <text x="0" y="2" font-family="Arial, sans-serif" font-size="28" font-weight="bold" fill="#92400E" text-anchor="middle">¥</text>
+  </g>
+  
+  <!-- 硬币下方的小金币（装饰） -->
+  <g transform="translate(330, 210) scale(0.5)" filter="url(#coinShadow5)">
+    <ellipse cx="0" cy="0" rx="38" ry="38" fill="url(#coinGrad)"/>
+    <ellipse cx="0" cy="4" rx="38" ry="8" fill="#D97706"/>
+    <text x="0" y="2" font-family="Arial, sans-serif" font-size="28" font-weight="bold" fill="#92400E" text-anchor="middle">¥</text>
+  </g>
+  
+  <!-- 左上白色高光（玻璃拟态效果） -->
+  <ellipse cx="200" cy="260" rx="60" ry="45" fill="url(#glassHighlight)" transform="rotate(-20 200 260)"/>
+  
+  <!-- 右侧小高光 -->
+  <ellipse cx="340" cy="290" rx="25" ry="35" fill="white" opacity="0.1" transform="rotate(15 340 290)"/>
+</svg>
