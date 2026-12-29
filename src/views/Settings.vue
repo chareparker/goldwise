@@ -479,6 +479,7 @@ import { checkAllFilesAccess, requestAllFilesAccess } from '../utils/allFilesAcc
 import { App as CapacitorApp } from '@capacitor/app'
 import { Filesystem, Directory } from '@capacitor/filesystem'
 import { categoryMapping } from '../config/categoryMapping'
+import { findLeafCategory, findTopCategory } from '../utils/categoryImport'
 import { useUiStore } from '../stores/ui'
 
 // 全局 toast
@@ -770,15 +771,10 @@ const startImport = async () => {
       const mapping = item.mappedCategory
 
       if (mapping) {
-        const child = norm(mapping.child)
-        const parent = norm(mapping.parent)
-        const childHit = categories.find(c => !isParentCat(c) && norm(c.name) === child && c.type === type)
+        // 映射表里的二级分类（新名找不到时按改名对照表回退匹配老用户的旧分类名，
+        // 例如映射写「零食」时兼容库里的「水果零食」）
+        const childHit = findLeafCategory(categories, mapping.child, type)
         if (childHit) return childHit
-        // 映射表里「其他支出 / 其他收入 / 工资收入」这类 parent 与 child 同名的条目，
-        // 库里通常只有一级分类，以前就直接返回了一级分类，流水被挂在一级分类下。
-        // 现在统一改挂到它的同名二级分类（没有就补建）
-        const parentHit = categories.find(c => isParentCat(c) && norm(c.name) === parent && c.type === type)
-        if (parentHit) return await ensureChildCategory(parentHit)
       }
       if (csvName) {
         // 注意：这里必须连同收支类型一起比对。若只按名字硬挂到类型不一致的分类上，
@@ -787,6 +783,8 @@ const startImport = async () => {
         const hit = categories.find(c => norm(c.name) === csvName && c.type === type)
         if (hit) return isParentCat(hit) ? await ensureChildCategory(hit) : hit
       }
+      // 映射里的二级分类库里还没有时，不在这里草率返回（以前会建成与一级同名的子分类），
+      // 交给 resolveCategory 按映射表的 parent / child 建出正确名字的分类
       return null
     }
 
@@ -802,7 +800,10 @@ const startImport = async () => {
     }
 
     // 配色沿用默认数据的规律（子分类与父分类同色），新建一级分类按图标取色
-    const PARENT_ICON_COLORS = { other: '#607d8b', education: '#7e57c2' }
+    const PARENT_ICON_COLORS = {
+      other: '#607d8b', education: '#7e57c2', appliance: '#9c27b0', leisure: '#ff9800',
+      medicine: '#f44336', utilities: '#607d8b', water: '#607d8b', electricity: '#78909c', gas: '#ff8a65'
+    }
     const colorForIcon = (icon) => PARENT_ICON_COLORS[icon] || '#666666'
 
     const createCategory = async (name, type, parentId, icon, color) => {
@@ -838,7 +839,9 @@ const startImport = async () => {
 
       const type = item.normalizedType
       const parentName = norm(mapping.parent)
-      let parent = categories.find(c => isParentCat(c) && norm(c.name) === parentName && c.type === type)
+      // 一级分类也按改名对照表找：映射写的是新名（如「家用电器」），
+      // 老用户库里可能还叫旧名（「数码电器」），不能因此再建一个重复的一级
+      let parent = findTopCategory(categories, parentName, type)
       if (!parent) {
         const parentIcon = iconForCategoryName(parentName)
         parent = await createCategory(parentName, type, null, parentIcon, colorForIcon(parentIcon))
@@ -846,8 +849,7 @@ const startImport = async () => {
 
       const childName = norm(mapping.child)
       if (childName === parentName) return await ensureChildCategory(parent)
-      const child = categories.find(c => !isParentCat(c) && norm(c.name) === childName &&
-        c.type === type && Number(c.parent_id) === Number(parent.id))
+      const child = findLeafCategory(categories, childName, type, parent.id)
       if (child) return child
       const childIcon = iconForCategoryName(childName)
       return await createCategory(childName, type, parent.id, childIcon, parent.color || colorForIcon(childIcon))

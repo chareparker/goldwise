@@ -276,5 +276,38 @@ console.log('\n[用例17] 本地语义模型：自定义分类名也能靠历史
   check('普通闲聊不会误分类', r4.category === null)
 }
 
+console.log('\n[用例18] v2.1 新默认分类名能正常语音匹配（老名字仍兼容）')
+{
+  const freshCategories = [
+    { id: 10, name: '餐饮美食', type: 'expense', parent_id: null },
+    { id: 11, name: '早午晚餐', type: 'expense', parent_id: 10 },
+    { id: 12, name: '水果', type: 'expense', parent_id: 10 },
+    { id: 49, name: '零食', type: 'expense', parent_id: 10 },
+    { id: 33, name: '水电燃气', type: 'expense', parent_id: null },
+    { id: 34, name: '水费', type: 'expense', parent_id: 33 },
+    { id: 35, name: '电费', type: 'expense', parent_id: 33 },
+    { id: 36, name: '燃气费', type: 'expense', parent_id: 33 },
+    { id: 45, name: '治疗费', type: 'expense', parent_id: null },
+    { id: 47, name: '医疗保险', type: 'expense', parent_id: 45 },
+    { id: 50, name: '休闲玩乐', type: 'expense', parent_id: null },
+    { id: 51, name: '休闲玩乐', type: 'expense', parent_id: 50 }
+  ]
+  const freshCtx = { categories: freshCategories, accounts, currentType: 'expense' }
+  const catOf = (text) => (parseVoice(text, freshCtx).category || {}).name
+
+  check('买水果 → 水果', catOf('买水果花了二十块') === '水果')
+  check('苹果 → 水果', catOf('苹果花了十块') === '水果')
+  check('买零食 → 零食', catOf('买零食花了十五块') === '零食')
+  check('奶茶 → 零食', catOf('奶茶花了十八块') === '零食')
+  check('交水费 → 水费', catOf('交水费三十五块') === '水费')
+  check('电费 → 电费', catOf('电费一百二十块') === '电费')
+  check('天然气 → 燃气费', catOf('天然气五十块') === '燃气费')
+  check('供暖费 → 燃气费', catOf('供暖费两千三百块') === '燃气费')
+  check('一级分类「休闲玩乐」不参与匹配，落到二级「休闲玩乐」', (() => {
+    const r = parseVoice('去网吧花了十块', freshCtx)
+    return r.category && r.category.name === '休闲玩乐' && r.category.parentName === '休闲玩乐'
+  })())
+}
+
 console.log(`\n结果: ${pass} 通过, ${fail} 失败`)
 if (fail > 0) process.exit(1)

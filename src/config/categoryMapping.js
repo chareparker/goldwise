@@ -32,17 +32,21 @@ export const categoryMapping = {
   
   // 支出分类
   '早午晚餐': { parent: '餐饮美食', child: '早午晚餐', icon: 'food' },
-  '水果零食': { parent: '餐饮美食', child: '水果零食', icon: 'grocery' },
+  // 原「水果零食」在 v2.1 默认结构里拆成「水果」「零食」；老用户库里仍叫「水果零食」时，
+  // 导入逻辑会按改名对照表把「零食」回退匹配到旧分类，CSV 里的旧名「水果零食」也照旧导入到零食品类
+  '水果零食': { parent: '餐饮美食', child: '零食', icon: 'snack' },
+  '水果': { parent: '餐饮美食', child: '水果', icon: 'fruit' },
+  '零食': { parent: '餐饮美食', child: '零食', icon: 'snack' },
   '腐败聚餐': { parent: '餐饮美食', child: '腐败聚餐', icon: 'feast' },
   '衣服裤子': { parent: '服饰鞋包', child: '衣服裤子', icon: 'clothes' },
   '鞋帽包包': { parent: '服饰鞋包', child: '鞋帽包包', icon: 'bag' },
   '化妆饰品': { parent: '服饰鞋包', child: '鞋帽包包', icon: 'clothes' },
-  '数码装备': { parent: '数码电器', child: '数码装备', icon: 'electronics' },
-  '家电': { parent: '数码电器', child: '家电', icon: 'furniture' },
-  '电器': { parent: '数码电器', child: '家电', icon: 'furniture' },
+  '数码装备': { parent: '家用电器', child: '数码装备', icon: 'game_console' },
+  '家电': { parent: '家用电器', child: '家电', icon: 'furniture' },
+  '电器': { parent: '家用电器', child: '家电', icon: 'furniture' },
   '日常用品': { parent: '日常购物', child: '日常用品', icon: 'shopping' },
-  '书报杂志': { parent: '日常购物', child: '书报杂志', icon: 'book' },
-  '书': { parent: '日常购物', child: '书报杂志', icon: 'book' },
+  '书报杂志': { parent: '教育学习', child: '书报杂志', icon: 'book' },
+  '书': { parent: '教育学习', child: '书报杂志', icon: 'book' },
   '公交地铁': { parent: '公共交通', child: '公交地铁', icon: 'subway' },
   '共享单车': { parent: '公共交通', child: '共享单车', icon: 'bike' },
   '打车租车': { parent: '公共交通', child: '打车租车', icon: 'taxi' },
@@ -58,30 +62,36 @@ export const categoryMapping = {
   '按揭还款': { parent: '住房物业', child: '按揭还款', icon: 'mortgage' },
   '房租': { parent: '住房物业', child: '按揭还款', icon: 'mortgage' },
   '物业管理': { parent: '住房物业', child: '物业管理', icon: 'property' },
-  '水': { parent: '水电燃气', child: '水', icon: 'water' },
-  '电': { parent: '水电燃气', child: '电', icon: 'utilities' },
-  '煤气': { parent: '水电燃气', child: '煤气', icon: 'utilities' },
+  '水': { parent: '水电燃气', child: '水费', icon: 'water' },
+  '电': { parent: '水电燃气', child: '电费', icon: 'electricity' },
+  '煤气': { parent: '水电燃气', child: '燃气费', icon: 'gas' },
+  '水费': { parent: '水电燃气', child: '水费', icon: 'water' },
+  '电费': { parent: '水电燃气', child: '电费', icon: 'electricity' },
+  '燃气费': { parent: '水电燃气', child: '燃气费', icon: 'gas' },
+  // 「水电煤气」是老结构里的合并分类：老用户库里仍叫这个名字时按原样命中；
+  // 新用户库里没有这个分类时按映射补建在「水电燃气」下，不会丢数据
   '水电煤气': { parent: '水电燃气', child: '水电煤气', icon: 'utilities' },
   '手机费': { parent: '通讯网络', child: '手机费', icon: 'phone' },
   '宽带费': { parent: '通讯网络', child: '宽带费', icon: 'internet' },
   '上网费': { parent: '通讯网络', child: '宽带费', icon: 'internet' },
   '座机费': { parent: '通讯网络', child: '手机费', icon: 'phone' },
-  '腐败聚会': { parent: '休闲娱乐', child: '腐败聚会', icon: 'feast' },
-  '旅游度假': { parent: '休闲娱乐', child: '旅游度假', icon: 'travel' },
-  '休闲玩乐': { parent: '休闲娱乐', child: '休闲玩乐', icon: 'leisure' },
-  '电影': { parent: '休闲娱乐', child: '电影', icon: 'movie' },
-  '玩具模型': { parent: '休闲娱乐', child: '玩具模型', icon: 'toy' },
-  '游戏': { parent: '休闲娱乐', child: '游戏', icon: 'game' },
-  '运动健身': { parent: '休闲娱乐', child: '运动健身', icon: 'sports' },
-  '演出': { parent: '休闲娱乐', child: '电影', icon: 'movie' },
-  '药品费': { parent: '医疗健康', child: '药品费', icon: 'medicine' },
-  '医疗保险': { parent: '医疗健康', child: '医疗保险', icon: 'insurance' },
-  '医保': { parent: '医疗健康', child: '医疗保险', icon: 'insurance' },
-  '治疗费': { parent: '医疗健康', child: '药品费', icon: 'medicine' },
-  '美容费': { parent: '医疗健康', child: '美容美发', icon: 'beauty' },
-  '保健费': { parent: '医疗健康', child: '医疗保险', icon: 'insurance' },
-  '保险': { parent: '医疗健康', child: '医疗保险', icon: 'insurance' },
-  '意外保险': { parent: '医疗健康', child: '医疗保险', icon: 'insurance' },
+  '腐败聚会': { parent: '休闲玩乐', child: '腐败聚会', icon: 'feast' },
+  '旅游度假': { parent: '休闲玩乐', child: '旅游度假', icon: 'travel' },
+  '休闲玩乐': { parent: '休闲玩乐', child: '休闲玩乐', icon: 'leisure' },
+  '电影': { parent: '休闲玩乐', child: '电影', icon: 'movie' },
+  '玩具模型': { parent: '休闲玩乐', child: '玩具模型', icon: 'toy' },
+  '游戏': { parent: '休闲玩乐', child: '游戏', icon: 'gamepad' },
+  '运动健身': { parent: '休闲玩乐', child: '运动健身', icon: 'sports' },
+  '演出': { parent: '休闲玩乐', child: '电影', icon: 'movie' },
+  '药品费': { parent: '治疗费', child: '药品费', icon: 'medicine' },
+  '医疗保险': { parent: '治疗费', child: '医疗保险', icon: 'insurance' },
+  '医保': { parent: '治疗费', child: '医疗保险', icon: 'insurance' },
+  // CSV 里的「治疗费」落到治疗费分类（老库里是「医疗健康」二级/一级时按改名对照表命中）
+  '治疗费': { parent: '治疗费', child: '治疗费', icon: 'medicine' },
+  '美容费': { parent: '治疗费', child: '美容美发', icon: 'beauty' },
+  '保健费': { parent: '治疗费', child: '医疗保险', icon: 'insurance' },
+  '保险': { parent: '治疗费', child: '医疗保险', icon: 'insurance' },
+  '意外保险': { parent: '治疗费', child: '医疗保险', icon: 'insurance' },
   '送礼请客': { parent: '人情往来', child: '送礼请客', icon: 'gift' },
   '孝敬家长': { parent: '人情往来', child: '送礼请客', icon: 'gift' },
   '邮寄费': { parent: '快递邮寄', child: '邮寄费', icon: 'express' },
@@ -127,7 +137,7 @@ const validateCategoryMapping = () => {
   return errors.length === 0
 }
 
-// 开发环境下自动验证
-if (import.meta.env.DEV) {
+// 开发环境下自动验证（Node 单测里没有 import.meta.env，加个存在性判断）
+if (import.meta.env && import.meta.env.DEV) {
   validateCategoryMapping()
 }

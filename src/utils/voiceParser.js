@@ -268,8 +268,9 @@ function extractTime(text) {
 const SINGLE_CHAR_ALIASES = {
   '书': '书报杂志',
   '药': '药品费',
-  '水': '水',
-  '电': '电',
+  // 「水/电」是老默认分类名，「水费/电费」是 v2.1 新默认分类名，两代都兼容
+  '水': ['水', '水费'],
+  '电': ['电', '电费'],
   '鞋': '鞋帽包包',
   '帽': '鞋帽包包'
 }
@@ -309,9 +310,10 @@ function extractCategory(text, categories) {
     if (cat.name.length > 2) {
       addAlias(cat, parentName, cat.name.slice(-2), false)
     }
-    // 单字白名单
-    for (const [ch, catName] of Object.entries(SINGLE_CHAR_ALIASES)) {
-      if (catName === cat.name) addAlias(cat, parentName, ch, true, true)
+    // 单字白名单（同名分类可能有新旧两个名字，如「水」和「水费」）
+    for (const [ch, catNames] of Object.entries(SINGLE_CHAR_ALIASES)) {
+      const names = Array.isArray(catNames) ? catNames : [catNames]
+      if (names.includes(cat.name)) addAlias(cat, parentName, ch, true, true)
     }
   }
 

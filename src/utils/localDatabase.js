@@ -1756,7 +1756,9 @@ class LocalDatabaseService {
 
         const isTopLevel = (c) => c.parent_id === null || c.parent_id === undefined || c.parent_id === 0;
         const rules = [
-            { name: 'token', type: 'expense', parent: '数码电器', icon: 'token' },
+            // parents 同时列出改名前后的一级分类名：老用户库里是「数码电器/休闲娱乐」，
+            // v2.1 全新安装的库（以及恢复其备份时）是「家用电器/休闲玩乐」
+            { name: 'token', type: 'expense', parents: ['数码电器', '家用电器'], icon: 'token' },
             { name: '车险', type: 'expense', parent: '私家车', icon: 'car_insurance' },
             { name: '其他', type: 'income', parent: '其他收入', icon: 'other_income' },
             { name: '汽车用品', type: 'expense', parent: '私家车', icon: 'car_accessories' },
@@ -1764,7 +1766,7 @@ class LocalDatabaseService {
             { name: '培训进修', type: 'expense', parent: '教育学习', icon: 'training' },
             { name: '医保', type: 'income', top: true, icon: 'medical_insurance' },
             { name: '意外保险', type: 'income', top: true, icon: 'accident_insurance' },
-            { name: '酒店', type: 'expense', parent: '休闲娱乐', icon: 'hotel' },
+            { name: '酒店', type: 'expense', parents: ['休闲娱乐', '休闲玩乐'], icon: 'hotel' },
             { name: '高速费', type: 'expense', parent: '私家车', icon: 'highway_toll' }
         ];
 
@@ -1773,6 +1775,15 @@ class LocalDatabaseService {
             let list = categories.filter(c => c.name === rule.name && c.type === rule.type);
             if (rule.top) {
                 list = list.filter(isTopLevel);
+            } else if (rule.parents) {
+                let parent = null;
+                for (const pn of rule.parents) {
+                    parent = categories.find(p => p.name === pn && p.type === rule.type && isTopLevel(p))
+                        || categories.find(p => p.name === pn && p.type === rule.type);
+                    if (parent) break;
+                }
+                if (!parent) continue;
+                list = list.filter(c => Number(c.parent_id) === Number(parent.id));
             } else if (rule.parent) {
                 const parent = categories.find(p => p.name === rule.parent && p.type === rule.type && isTopLevel(p))
                     || categories.find(p => p.name === rule.parent && p.type === rule.type);

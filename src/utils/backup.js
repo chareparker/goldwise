@@ -71,8 +71,40 @@ class BackupService {
     }
   }
 
+  /**
+   * 生成备份文件内容（base64）。
+   *
+   * 采集 localStorage 快照时，把「最近备份」指针和备份清单替换成调用方给定的值：
+   * 写盘成功后最新的那份就是本次文件，所以快照里要记本次文件名与轮换后的清单，
+   * 否则恢复这份备份后指针会往回退一格。
+   * 主目录写失败、降级写应用私有目录时传入的则是写之前旧的指针/清单——
+   * 私有目录那份不是时间戳文件，不能让「最近备份」指向没写进 Documents 的文件名。
+   */
+  _encodeBackupPayload(dbData, latestName, filesList) {
+    const keys = this._collectLocalStorage().filter(k =>
+      k.key !== 'goldwise_latest_backup' && k.key !== 'goldwise_backup_files');
+    if (latestName) keys.push({ key: 'goldwise_latest_backup', value: latestName });
+    if (Array.isArray(filesList)) keys.push({ key: 'goldwise_backup_files', value: JSON.stringify(filesList) });
+
+    const backup = {
+      version: '2.1',
+      timestamp: new Date().toISOString(),
+      tables: dbData,
+      localStorage: keys
+    };
+
+    const bytes = new TextEncoder().encode(JSON.stringify(backup));
+    let binary = '';
+    // 分块 fromCharCode：2MB+ 的 Uint8Array 一次性 apply 容易触发参数个数上限
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+  }
+
   async _exportNative() {
-    // 这三个值在下面 catch 的兜底分支（写 Directory.Data）里同样要用到，
+    // 这些值在下面 catch 的兜底分支（写 Directory.Data）里同样要用到，
     // 必须声明在方法作用域，否则兜底分支会抛 ReferenceError 而静默失败
     let txCount = 0;
     let totalCount = 0;
@@ -80,45 +112,40 @@ class BackupService {
     // null = 问不到（非原生端，或装的是没带该插件的旧包），只有明确 false 才算没授权。
     // 声明在方法作用域，下面的兜底分支要用
     let allFilesGranted = null;
+    let dbData = null;
+    let prevLatest = '';
+    let prevList = [];
     try {
-      allFilesGranted = await checkAllFilesAccess();
-      const dbData = localDatabaseService.exportData();
+      dbData = localDatabaseService.exportData();
 
       txCount = dbData.transactions ? dbData.transactions.length : 0;
       totalCount = Object.values(dbData).reduce((s, a) => Array.isArray(a) ? s + a.length : s, 0);
 
+      prevLatest = localStorage.getItem('goldwise_latest_backup') || '';
+      try {
+        const parsed = JSON.parse(localStorage.getItem('goldwise_backup_files') || '[]');
+        if (Array.isArray(parsed)) prevList = parsed.filter((f) => typeof f === 'string' && f);
+      } catch (e) {
+        prevList = [];
+      }
+
+      // 文件名沿用本地时间：原先日期取的是 UTC 日期、时分秒取的是本地时间，
+      // 北京时间 0~8 点打的备份会被写成「昨天」的日期，对不上用户的记忆
       const now = new Date();
-      const dateStr = now.toISOString().split('T')[0];
-      const timeStr = now.toTimeString().slice(0, 8).replace(/:/g, '-');
+      const pad2 = (n) => String(n).padStart(2, '0');
+      const dateStr = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+      const timeStr = `${pad2(now.getHours())}-${pad2(now.getMinutes())}-${pad2(now.getSeconds())}`;
       const tsFileName = `goldwise_backup_${dateStr}_${timeStr}.json`;
 
-      // 采集 localStorage 快照时，把「最近备份」指针和备份清单替换成本次备份：
-      // 原先先采集、写文件后才更新指针，备份里记的是上一份（更旧）的文件名，
-      // 恢复这份备份后指针会往回退一格 —— 「从最近备份恢复」指向的并不是刚恢复的那份。
-      const prevList = JSON.parse(localStorage.getItem('goldwise_backup_files') || '[]');
-      const nextList = prevList.concat(tsFileName);
+      // 同一秒内重复备份时沿用同一个文件名，清单里不能出现重复项
+      const nextList = prevList.filter((f) => f !== tsFileName).concat(tsFileName);
       // 轮换后真正会留下的清单（含本次）；快照里存的就是它，恢复后清单与实际文件一一对应
       const keepList = nextList.length > this.maxAutoBackups
         ? nextList.slice(nextList.length - this.maxAutoBackups)
         : nextList;
-      const keys = this._collectLocalStorage().filter(k =>
-        k.key !== 'goldwise_latest_backup' && k.key !== 'goldwise_backup_files');
-      keys.push({ key: 'goldwise_latest_backup', value: tsFileName });
-      keys.push({ key: 'goldwise_backup_files', value: JSON.stringify(keepList) });
 
-      const backup = {
-        version: '2.1',
-        timestamp: now.toISOString(),
-        tables: dbData,
-        localStorage: keys
-      };
-
-      const jsonStr = JSON.stringify(backup);
-
-      const bytes = new TextEncoder().encode(jsonStr);
-      let binary = '';
-      bytes.forEach(byte => binary += String.fromCharCode(byte));
-      base64Data = btoa(binary);
+      base64Data = this._encodeBackupPayload(dbData, tsFileName, keepList);
+      allFilesGranted = await checkAllFilesAccess();
 
       // 没有「所有文件访问」权限时公共目录必然写不进去（targetSdk 30+ 系统不再放行），
       // 直接走下面的私有目录兜底，省一次注定失败的 IO
@@ -175,10 +202,11 @@ class BackupService {
     } catch (err) {
       // 兜底：主目录写不进去时，改写到应用私有目录。
       // 若备份数据本身都没生成出来（base64Data 为空），就不能写个空文件还报"已备份"
-      if (!base64Data) {
+      if (!base64Data || !dbData) {
         return { success: false, message: '备份失败: ' + (err.message || '') };
       }
       try {
+        const fallbackBase64 = this._encodeBackupPayload(dbData, prevLatest, prevList);
         await Filesystem.mkdir({
           path: 'GoldWise',
           directory: Directory.Data,
@@ -186,7 +214,7 @@ class BackupService {
         }).catch(() => {});
         await Filesystem.writeFile({
           path: 'GoldWise/goldwise_backup.json',
-          data: base64Data,
+          data: fallbackBase64,
           directory: Directory.Data
         });
         // 私人目录那份仍然留着（应用内恢复要用），但必须如实告诉用户它导不出去：

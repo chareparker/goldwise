@@ -101,5 +101,39 @@ await check('正常备份文件仍可恢复', async () => {
   assert.strictEqual(countRecords(after), originalCount)
 })
 
+await check('备份快照里的「最近备份」指针与清单按传入值重写，其余 localStorage 保留', async () => {
+  const saved = {}
+  for (const k of ['goldwise_latest_backup', 'goldwise_backup_files', 'theme']) saved[k] = localStorage.getItem(k)
+  localStorage.setItem('goldwise_latest_backup', 'old.json')
+  localStorage.setItem('goldwise_backup_files', '["a.json","old.json"]')
+  localStorage.setItem('theme', 'dark')
+  try {
+    const sample = { categories: [{ id: 1 }], accounts: [], transactions: [], _schemaVersion: 4 }
+    const decode = (b64) => JSON.parse(Buffer.from(b64, 'base64').toString('utf8'))
+
+    const ok = decode(backupService._encodeBackupPayload(sample, 'new.json', ['a.json', 'new.json']))
+    assert.strictEqual(ok.version, '2.1')
+    assert.strictEqual(ok.tables.categories.length, 1)
+    const ls = Object.fromEntries(ok.localStorage.map((x) => [x.key, x.value]))
+    assert.strictEqual(ls.goldwise_latest_backup, 'new.json')
+    assert.deepStrictEqual(JSON.parse(ls.goldwise_backup_files), ['a.json', 'new.json'])
+    assert.strictEqual(ls.theme, 'dark')
+    assert.strictEqual(ok.localStorage.filter((x) => x.key === 'goldwise_latest_backup').length, 1)
+    assert.strictEqual(ok.localStorage.filter((x) => x.key === 'goldwise_backup_files').length, 1)
+    assert.ok(!ok.localStorage.some((x) => x.key === 'goldwise_data'), '不应把整库塞进 localStorage 快照')
+
+    // 主目录写失败降级写私有目录时：应沿用写之前旧的指针/清单，不能指向没写成功的新文件
+    const fb = decode(backupService._encodeBackupPayload(sample, 'old.json', ['a.json', 'old.json']))
+    const fbLs = Object.fromEntries(fb.localStorage.map((x) => [x.key, x.value]))
+    assert.strictEqual(fbLs.goldwise_latest_backup, 'old.json')
+    assert.deepStrictEqual(JSON.parse(fbLs.goldwise_backup_files), ['a.json', 'old.json'])
+  } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === null) localStorage.removeItem(k)
+      else localStorage.setItem(k, v)
+    }
+  }
+})
+
 console.log(`\n结果: ${results.passed} 通过, ${results.failed} 失败\n`)
 process.exit(results.failed > 0 ? 1 : 0)

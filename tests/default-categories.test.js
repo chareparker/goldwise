@@ -148,6 +148,19 @@ check('icons.js 全部 key 在 style.css 中都有 .si-* 坐标规则', () => {
   }
 })
 
+check('sprite.png 尺寸与 style.css 的 background-size 一致（12 列 × 8 行）', () => {
+  const png = fs.readFileSync(new URL('../public/sprite.png', import.meta.url))
+  assert.strictEqual(png.toString('ascii', 1, 4), 'PNG')
+  const w = png.readUInt32BE(16)
+  const h = png.readUInt32BE(20)
+  assert.strictEqual(w, 1536)
+  assert.strictEqual(h, 1292)
+  assert.ok(
+    cssText.includes(`background-size: ${w / 98 * 100}% ${h / 98 * 100}%;`),
+    'background-size 与雪碧图实际宽高不符'
+  )
+})
+
 // ===== 2. 已有用户（旧 v4 结构）不被自动迁移改写 =====
 function makeLegacyV4() {
   const base = {
